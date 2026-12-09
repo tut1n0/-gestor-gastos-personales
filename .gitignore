@@ -1,0 +1,13 @@
+# Credenciales
+.env
+
+# Python
+__pycache__/
+*.pyc
+
+# Entorno virtual
+venv/
+.venv/
+
+# Configuración local
+.vscode/
