@@ -1,7 +1,4 @@
-from dotenv import load_dotenv
-import os
 from conexion import conectar
-load_dotenv()
 
 
 def mostrar_gastos():
@@ -28,6 +25,7 @@ def mostrar_gastos():
 
     except Exception as error:
         print("Ocurrio un error:", error)
+        return None
 
     finally:
         if cursor is not None:
@@ -59,6 +57,7 @@ def calcular_total():
 
     except Exception as error:
         print("Ocurrio un error:", error)
+        return None
 
     finally:
         if cursor is not None:
@@ -72,6 +71,9 @@ def calcular_total():
 
 def eliminar_gasto():
     cantidad = mostrar_gastos()
+
+    if cantidad is None:
+        return
 
     if cantidad == 0:
         print("No hay gastos registrados")
@@ -114,6 +116,83 @@ def eliminar_gasto():
         if conexion is not None:
             conexion.close()
 
+
+def editar_gasto():
+    cantidad = mostrar_gastos()
+
+    if cantidad is None:
+        return
+
+    if cantidad == 0:
+        print("No hay gastos registrados.")
+        return
+
+    while True: 
+        try: 
+            id_buscado = int(input("Ingrese el ID del gasto que desea editar: "))
+
+            if id_buscado > 0:
+                break
+            print("El ID debe ser mayor que cero.")
+        except ValueError:
+            print("Debe ingresar un numero valido.")
+    conexion = None
+    cursor = None
+
+    try:
+        conexion = conectar()
+        cursor = conexion.cursor(dictionary=True, buffered=True)
+
+        cursor.execute("SELECT * FROM gastos WHERE id = %s", (id_buscado,))
+        gasto = cursor.fetchone()
+
+        if gasto is None:
+            print("No existe un gasto con ese ID.")
+            return
+        while True:
+            nombre = input("Ingrese el nuevo nombre: ").strip()
+            if nombre:
+                break
+            print("Debe ingresar un nombre valido.")
+        while True:
+            try:
+                importe = int(input("Ingrese el nuevo importe: "))
+                if importe > 0:
+                    break
+                print("El importe debe ser mayor que cero.")
+            except ValueError:
+                print("Debe ingresar un numero valido.")
+        while True:
+            categoria = input("Ingrese la nueva categoria: ").strip().lower()
+            if categoria:
+                break  
+            print("Debe ingresar una categoria valida.")
+
+        consulta = """
+            UPDATE gastos
+            SET nombre = %s, importe = %s, categoria = %s
+            WHERE id = %s
+        """
+
+        datos = (nombre, importe, categoria, id_buscado)
+
+        cursor.execute(consulta, datos)
+        conexion.commit()
+
+        if cursor.rowcount > 0:
+            print("Gasto actualizado correctamente.")
+        else:
+            print("No se realizaron cambios.")
+
+    except Exception as error:
+        print("Ocurrio un error:", error)
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conexion is not None:
+            conexion.close()
+    
 
 def consultar_categoria():
     conexion = None
@@ -172,7 +251,7 @@ def registrar_gasto():
             print("Debe ingresar un numero valido.")
 
     while True:
-        categoria = input("Ingrese la categoria: ").strip()
+        categoria = input("Ingrese la categoria: ").strip().lower()
         if categoria:
             break
         print("Debe ingresar una categoria valida.")
@@ -217,7 +296,8 @@ while True:
     print("3. Calcular total gastado")
     print("4. Consultar por categoria")
     print("5. Eliminar gasto")
-    print("6. Salir")
+    print("6. Editar gasto")
+    print("7. Salir")
 
     opcion = input("Seleccione una opcion: ").strip()
 
@@ -226,12 +306,16 @@ while True:
     elif opcion == "2":
         mostrar_gastos()
     elif opcion == "3":
-        print("El total gastado es: $", calcular_total())
+        total = calcular_total()
+        if total is not None:
+            print("El total gastado es: $", total)
     elif opcion == "4":
         consultar_categoria()
     elif opcion == "5":
         eliminar_gasto()
     elif opcion == "6":
+        editar_gasto()
+    elif opcion == "7":
         print("Gracias por utilizar el programa.")
         break
     else:

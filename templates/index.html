@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Gestor de Gastos</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <div class="contenedor">
+
+        <aside class="menu-lateral">
+            <h2>Mi Gestor</h2>
+
+            <nav>
+                <a href="#">Inicio</a>
+                <a href="#">Mis gastos</a>
+                <a href="#">Registrar gasto</a>
+                <a href="#">Categorías</a>
+            </nav>
+        </aside>
+
+        <main class="contenido">
+
+            <header class="encabezado">
+                <h1>Gestor de Gastos</h1>
+                <p>Administrá tus gastos personales</p>
+            </header>
+            <section class="resumen">
+
+                <div class="tarjeta">
+                    <h3>Total gastado</h3>
+                    <p>$ {{ total_gastado }}</p>
+                </div>
+
+                <div class="tarjeta">
+                    <h3>Cantidad de gastos</h3>
+                    <p>{{ cantidad_gastos }}</p>
+                </div>
+
+                <div class="tarjeta">
+                    <h3>Categorías</h3>
+                    <p>{{ cantidad_categorias }}</p>
+                </div>
+
+            </section>
+            <section class="tabla-gastos">
+
+                <h2>Últimos gastos</h2>
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Nombre</th>
+                            <th>Importe</th>
+                            <th>Categoría</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for gasto in gastos %}
+                        <tr>
+                            <td>{{ gasto.id }}</td>
+                            <td>{{ gasto.nombre }}</td>
+                            <td>$ {{ gasto.importe }}</td>
+                            <td>{{ gasto.categoria }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+
+            </section>
+        </main>
+
+    </div>
+
+</body>
+
+</html>
