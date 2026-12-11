@@ -165,6 +165,30 @@ Abre `http://127.0.0.1:5000`.
 - La CLI `main.py` se mantiene como herramienta legacy; la app web recomendada es `app.py`.
 - Para producción: `FLASK_DEBUG=0`, `SESSION_COOKIE_SECURE=1`, `SECRET_KEY` fuerte y única.
 
+
+## Resumen mensual (nueva funcionalidad)
+
+- Cada gasto tiene `tipo_gasto` (`necesario` / `innecesario`) y `fecha` (obligatorios al crear/editar desde la web).
+- El panel incluye la sección **Resumen mensual** con selector de mes/año, total del mes, total/cantidad/% necesarios e innecesarios, y gráficos comparativos (CSS puro, sin librerías externas).
+- La evolución muestra los últimos 6 meses.
+
+### Migración SQL (Supabase/PostgreSQL)
+
+Ejecutar después de las migraciones anteriores:
+
+- `db/migrations/002_resumen_mensual.sql`
+
+Esta migración es segura: agrega columnas `tipo_gasto` y `fecha` (NULL para gastos existentes), constraint de tipo e índice. No borra ni recrea datos.
+Los gastos existentes quedan sin clasificar/sin fecha: no se inventan valores; hasta que se editen no se incluyen en el resumen mensual (la app lo informa).
+
+### Cómo probar
+
+1. Ejecutar `002_resumen_mensual.sql` en Supabase.
+2. Iniciar sesión y registrar gastos indicando tipo (Necesario/Innecesario) y fecha.
+3. Abrir **Resumen mensual**, cambiar mes/año y verificar totales/porcentajes.
+4. Probar un mes sin gastos (debe mostrar mensaje, sin errores).
+5. Con otro usuario, confirmar que no ve gastos/resumen del primero.
+
 ## Checklist de prueba manual (post-deploy)
 
 - [ ] Ejecutar `000_base_postgres.sql` y `001_multiusuario.sql` en Supabase.

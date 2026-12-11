@@ -21,6 +21,10 @@
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Inicio</span>
         </a>
+        <a class="nav-link" href="{{ url_for('inicio') }}#resumen-mensual">
+            <span class="nav-dot" aria-hidden="true"></span>
+            <span>Resumen mensual</span>
+        </a>
         <a class="nav-link" href="{{ url_for('inicio') }}#gastos">
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Mis gastos</span>
@@ -28,10 +32,6 @@
         <a class="nav-link" href="{{ url_for('inicio') }}#nuevo-gasto">
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Registrar gasto</span>
-        </a>
-        <a class="nav-link" href="{{ url_for('inicio') }}#gastos">
-            <span class="nav-dot" aria-hidden="true"></span>
-            <span>Categorías</span>
         </a>
     </nav>
 
@@ -106,6 +106,164 @@
     </article>
 </section>
 
+<section class="panel panel-monthly" id="resumen-mensual" aria-labelledby="titulo-resumen-mensual">
+    <div class="panel-header panel-header-row monthly-header">
+        <div>
+            <p class="panel-eyebrow">Análisis</p>
+            <h2 id="titulo-resumen-mensual">Resumen mensual</h2>
+            <p class="panel-subtitle">Revisa cómo se distribuyen tus gastos necesarios e innecesarios.</p>
+        </div>
+        <form method="GET" action="{{ url_for('inicio') }}#resumen-mensual" class="month-picker">
+            <div class="month-picker-field">
+                <label class="field-label" for="mes">Mes</label>
+                <select class="field-input month-select" id="mes" name="mes" onchange="this.form.submit()">
+                    {% for num, nombre in meses.items() %}
+                    <option value="{{ num }}" {% if resumen_mensual.mes == num %}selected{% endif %}>{{ nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="month-picker-field">
+                <label class="field-label" for="anio">Año</label>
+                <select class="field-input month-select" id="anio" name="anio" onchange="this.form.submit()">
+                    {% for a in anios %}
+                    <option value="{{ a }}" {% if resumen_mensual.anio == a %}selected{% endif %}>{{ a }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% if categoria_filtro %}
+            <input type="hidden" name="categoria" value="{{ categoria_filtro }}">
+            {% endif %}
+            <noscript><button type="submit" class="btn-secondary btn-small">Ver</button></noscript>
+        </form>
+    </div>
+
+    {% if resumen_mensual.sin_fecha > 0 %}
+    <div class="monthly-notice">
+        <span class="monthly-notice-dot" aria-hidden="true"></span>
+        <p>Tienes {{ resumen_mensual.sin_fecha }} gasto{% if resumen_mensual.sin_fecha != 1 %}s{% endif %} sin fecha. No se incluyen en el resumen mensual hasta que los edites y les asignes una fecha.</p>
+    </div>
+    {% endif %}
+
+    <div class="monthly-stats">
+        <article class="monthly-stat">
+            <p class="monthly-stat-label">Total del mes</p>
+            <p class="monthly-stat-value">$ {{ resumen_mensual.total_mostrar }}</p>
+            <p class="monthly-stat-meta">{{ resumen_mensual.mes_nombre }} {{ resumen_mensual.anio }}</p>
+        </article>
+        <article class="monthly-stat monthly-stat-needed">
+            <p class="monthly-stat-label">Necesarios</p>
+            <p class="monthly-stat-value">$ {{ resumen_mensual.total_necesarios_mostrar }}</p>
+            <p class="monthly-stat-meta">{{ resumen_mensual.cantidad_necesarios }} gasto{% if resumen_mensual.cantidad_necesarios != 1 %}s{% endif %} · {{ resumen_mensual.porcentaje_necesarios }}%</p>
+        </article>
+        <article class="monthly-stat monthly-stat-unneeded">
+            <p class="monthly-stat-label">Innecesarios</p>
+            <p class="monthly-stat-value">$ {{ resumen_mensual.total_innecesarios_mostrar }}</p>
+            <p class="monthly-stat-meta">{{ resumen_mensual.cantidad_innecesarios }} gasto{% if resumen_mensual.cantidad_innecesarios != 1 %}s{% endif %} · {{ resumen_mensual.porcentaje_innecesarios }}%</p>
+        </article>
+        <article class="monthly-stat">
+            <p class="monthly-stat-label">Gastos registrados</p>
+            <p class="monthly-stat-value">{{ resumen_mensual.cantidad }}</p>
+            <p class="monthly-stat-meta">{% if resumen_mensual.cantidad_sin_clasificar > 0 %}{{ resumen_mensual.cantidad_sin_clasificar }} sin clasificar{% else %}en el período{% endif %}</p>
+        </article>
+    </div>
+
+    {% if not resumen_mensual.tiene_datos %}
+    <div class="monthly-empty">
+        <p class="empty-title">No hay gastos registrados en {{ resumen_mensual.mes_nombre }} {{ resumen_mensual.anio }}</p>
+        <p class="empty-text">Selecciona otro mes o registra un gasto con fecha en este período para ver el análisis.</p>
+    </div>
+    {% else %}
+    <div class="monthly-charts">
+        <div class="chart-card">
+            <div class="chart-card-header">
+                <h3>Distribución del dinero</h3>
+                <p>Proporción entre gastos necesarios e innecesarios.</p>
+            </div>
+            <div class="distribution-layout">
+                <div class="donut" style="--p-nec: {{ resumen_mensual.porcentaje_necesarios }}; --p-inn: {{ resumen_mensual.porcentaje_innecesarios }};">
+                    <div class="donut-hole">
+                        <span class="donut-value">{{ resumen_mensual.porcentaje_necesarios }}%</span>
+                        <span class="donut-label">necesario</span>
+                    </div>
+                </div>
+                <div class="distribution-legend">
+                    <div class="legend-row">
+                        <span class="legend-dot legend-dot-needed" aria-hidden="true"></span>
+                        <div class="legend-text">
+                            <p class="legend-name">Necesarios</p>
+                            <p class="legend-meta">$ {{ resumen_mensual.total_necesarios_mostrar }} · {{ resumen_mensual.porcentaje_necesarios }}%</p>
+                        </div>
+                    </div>
+                    <div class="legend-row">
+                        <span class="legend-dot legend-dot-unneeded" aria-hidden="true"></span>
+                        <div class="legend-text">
+                            <p class="legend-name">Innecesarios</p>
+                            <p class="legend-meta">$ {{ resumen_mensual.total_innecesarios_mostrar }} · {{ resumen_mensual.porcentaje_innecesarios }}%</p>
+                        </div>
+                    </div>
+                    {% if resumen_mensual.cantidad_sin_clasificar > 0 %}
+                    <div class="legend-row">
+                        <span class="legend-dot legend-dot-unknown" aria-hidden="true"></span>
+                        <div class="legend-text">
+                            <p class="legend-name">Sin clasificar</p>
+                            <p class="legend-meta">{{ resumen_mensual.cantidad_sin_clasificar }} gasto{% if resumen_mensual.cantidad_sin_clasificar != 1 %}s{% endif %} (edítalos para incluirlos)</p>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="compare-bars">
+                <div class="compare-row">
+                    <div class="compare-row-head">
+                        <span>Necesarios</span>
+                        <span class="compare-pct">{{ resumen_mensual.porcentaje_necesarios }}%</span>
+                    </div>
+                    <div class="compare-track" aria-hidden="true">
+                        <div class="compare-fill compare-fill-needed" style="width: {{ resumen_mensual.porcentaje_necesarios }}%;"></div>
+                    </div>
+                </div>
+                <div class="compare-row">
+                    <div class="compare-row-head">
+                        <span>Innecesarios</span>
+                        <span class="compare-pct">{{ resumen_mensual.porcentaje_innecesarios }}%</span>
+                    </div>
+                    <div class="compare-track" aria-hidden="true">
+                        <div class="compare-fill compare-fill-unneeded" style="width: {{ resumen_mensual.porcentaje_innecesarios }}%;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="chart-card">
+            <div class="chart-card-header">
+                <h3>Evolución de los últimos 6 meses</h3>
+                <p>Comparativa mensual de gastos necesarios e innecesarios.</p>
+            </div>
+            <div class="evolution-chart" aria-label="Evolución mensual">
+                {% for item in resumen_mensual.evolucion %}
+                <div class="evolution-row {% if item.es_actual %}is-current{% endif %}">
+                    <div class="evolution-label">
+                        <span class="evolution-month">{{ item.label }}</span>
+                        <span class="evolution-total">$ {{ item.total_mostrar }}</span>
+                    </div>
+                    <div class="evolution-bar-wrap">
+                        <div class="evolution-bar-track" aria-hidden="true">
+                            <div class="evolution-bar-needed" style="width: {{ item.pct_necesarios }}%;"></div>
+                            <div class="evolution-bar-unneeded" style="width: {{ item.pct_innecesarios }}%;"></div>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            <div class="evolution-legend">
+                <span class="legend-inline"><span class="legend-dot legend-dot-needed" aria-hidden="true"></span>Necesarios</span>
+                <span class="legend-inline"><span class="legend-dot legend-dot-unneeded" aria-hidden="true"></span>Innecesarios</span>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</section>
+
 <div class="content-grid">
     <section class="panel panel-form" id="nuevo-gasto" aria-labelledby="titulo-form">
         <div class="panel-header">
@@ -131,6 +289,20 @@
                     </div>
                 </div>
 
+                <div class="field">
+                    <label class="field-label" for="tipo_gasto">Tipo de gasto</label>
+                    <select class="field-input" id="tipo_gasto" name="tipo_gasto" required>
+                        <option value="" disabled selected>Selecciona una opción</option>
+                        <option value="necesario">Necesario</option>
+                        <option value="innecesario">Innecesario</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label class="field-label" for="fecha">Fecha</label>
+                    <input class="field-input" type="date" id="fecha" name="fecha" required value="{{ fecha_hoy }}">
+                </div>
+
                 <div class="field field-full">
                     <label class="field-label" for="categoria">Categoría</label>
                     <input class="field-input" type="text" id="categoria" name="categoria" placeholder="Ej. Comida, Transporte, Servicios" required maxlength="50" list="categorias-sugeridas">
@@ -143,7 +315,7 @@
             </div>
 
             <div class="form-actions">
-                <p class="form-hint">Los campos marcados son obligatorios.</p>
+                <p class="form-hint">Todos los campos son obligatorios.</p>
                 <button class="btn-primary" type="submit">
                     <span>Registrar gasto</span>
                     <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -190,6 +362,8 @@
                         <th scope="col">Nombre</th>
                         <th scope="col" class="col-amount">Importe</th>
                         <th scope="col">Categoría</th>
+                        <th scope="col">Tipo</th>
+                        <th scope="col">Fecha</th>
                         <th scope="col" class="col-actions">Acciones</th>
                     </tr>
                 </thead>
@@ -200,6 +374,16 @@
                         <td class="cell-name">{{ gasto.nombre }}</td>
                         <td class="col-amount cell-amount">$ {{ gasto.importe }}</td>
                         <td><span class="category-pill">{{ gasto.categoria }}</span></td>
+                        <td>
+                            {% if gasto.tipo_gasto == 'necesario' %}
+                            <span class="type-badge type-necesario">Necesario</span>
+                            {% elif gasto.tipo_gasto == 'innecesario' %}
+                            <span class="type-badge type-innecesario">Innecesario</span>
+                            {% else %}
+                            <span class="type-badge type-sin-clasificar">Sin clasificar</span>
+                            {% endif %}
+                        </td>
+                        <td class="cell-date">{{ gasto.fecha_mostrar }}</td>
                         <td class="col-actions">
                             <details class="edit-details">
                                 <summary class="btn-ghost btn-small">Editar</summary>
@@ -217,6 +401,18 @@
                                             <label class="field-label" for="categoria-{{ gasto.id }}">Categoría</label>
                                             <input class="field-input" type="text" id="categoria-{{ gasto.id }}" name="categoria" value="{{ gasto.categoria }}" required maxlength="50">
                                         </div>
+                                        <div class="field">
+                                            <label class="field-label" for="tipo-{{ gasto.id }}">Tipo</label>
+                                            <select class="field-input" id="tipo-{{ gasto.id }}" name="tipo_gasto" required>
+                                                <option value="" disabled {% if not gasto.tipo_gasto %}selected{% endif %}>Selecciona</option>
+                                                <option value="necesario" {% if gasto.tipo_gasto == 'necesario' %}selected{% endif %}>Necesario</option>
+                                                <option value="innecesario" {% if gasto.tipo_gasto == 'innecesario' %}selected{% endif %}>Innecesario</option>
+                                            </select>
+                                        </div>
+                                        <div class="field">
+                                            <label class="field-label" for="fecha-{{ gasto.id }}">Fecha</label>
+                                            <input class="field-input" type="date" id="fecha-{{ gasto.id }}" name="fecha" value="{{ gasto.fecha_iso }}" required>
+                                        </div>
                                         <div class="inline-edit-actions">
                                             <button type="submit" class="btn-primary btn-small">Guardar</button>
                                         </div>
@@ -230,7 +426,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="5" class="empty-state">
+                        <td colspan="7" class="empty-state">
                             <div class="empty-state-inner">
                                 <p class="empty-title">{% if categoria_filtro %}No hay gastos en esta categoría{% else %}No hay gastos registrados{% endif %}</p>
                                 <p class="empty-text">{% if categoria_filtro %}Prueba con otra categoría o limpia el filtro.{% else %}Cuando agregues un gasto, aparecerá aquí.{% endif %}</p>
