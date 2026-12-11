@@ -14,7 +14,10 @@ class _DictCursor:
         self.rowcount = -1
 
     def execute(self, query, params=None):
-        self._cursor.execute(query, params)
+        if params is None:
+            self._cursor.execute(query)
+        else:
+            self._cursor.execute(query, params)
         self.rowcount = getattr(self._cursor, "rowcount", -1)
         return self
 
