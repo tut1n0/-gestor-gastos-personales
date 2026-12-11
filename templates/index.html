@@ -1,82 +1,192 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
-
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gestor de Gastos</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-
 <body>
+    <div class="app">
+        <aside class="sidebar">
+            <div class="sidebar-brand">
+                <span class="brand-mark" aria-hidden="true">$</span>
+                <div>
+                    <p class="brand-name">Mi Gestor</p>
+                    <p class="brand-tag">Finanzas personales</p>
+                </div>
+            </div>
 
-    <div class="contenedor">
-
-        <aside class="menu-lateral">
-            <h2>Mi Gestor</h2>
-
-            <nav>
-                <a href="#">Inicio</a>
-                <a href="#">Mis gastos</a>
-                <a href="#">Registrar gasto</a>
-                <a href="#">Categorías</a>
+            <nav class="sidebar-nav" aria-label="Navegación principal">
+                <a class="nav-link is-active" href="#resumen">
+                    <span class="nav-dot" aria-hidden="true"></span>
+                    <span>Inicio</span>
+                </a>
+                <a class="nav-link" href="#gastos">
+                    <span class="nav-dot" aria-hidden="true"></span>
+                    <span>Mis gastos</span>
+                </a>
+                <a class="nav-link" href="#nuevo-gasto">
+                    <span class="nav-dot" aria-hidden="true"></span>
+                    <span>Registrar gasto</span>
+                </a>
+                <a class="nav-link" href="#gastos">
+                    <span class="nav-dot" aria-hidden="true"></span>
+                    <span>Categorías</span>
+                </a>
             </nav>
+
+            <div class="sidebar-foot">
+                <p class="sidebar-foot-label">Control claro</p>
+                <p class="sidebar-foot-text">Seguimiento simple de tus gastos diarios.</p>
+            </div>
         </aside>
 
-        <main class="contenido">
-
-            <header class="encabezado">
-                <h1>Gestor de Gastos</h1>
-                <p>Administrá tus gastos personales</p>
+        <main class="main">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">Panel principal</p>
+                    <h1>Gestor de Gastos</h1>
+                    <p class="page-subtitle">Administra tus gastos personales con claridad.</p>
+                </div>
+                <div class="header-badge">
+                    <span class="badge-dot" aria-hidden="true"></span>
+                    <span>Resumen actualizado</span>
+                </div>
             </header>
-            <section class="resumen">
 
-                <div class="tarjeta">
-                    <h3>Total gastado</h3>
-                    <p>$ {{ total_gastado }}</p>
-                </div>
+            <section class="summary" id="resumen" aria-label="Resumen">
+                <article class="card card-summary">
+                    <div class="card-icon card-icon-green" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+                        </svg>
+                    </div>
+                    <div class="card-body">
+                        <p class="card-label">Total gastado</p>
+                        <p class="card-value">$ {{ total_gastado }}</p>
+                    </div>
+                </article>
 
-                <div class="tarjeta">
-                    <h3>Cantidad de gastos</h3>
-                    <p>{{ cantidad_gastos }}</p>
-                </div>
+                <article class="card card-summary">
+                    <div class="card-icon card-icon-blue" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+                            <rect x="9" y="3" width="6" height="4" rx="1.5"/>
+                            <path d="M9 12h6M9 16h4"/>
+                        </svg>
+                    </div>
+                    <div class="card-body">
+                        <p class="card-label">Cantidad de gastos</p>
+                        <p class="card-value">{{ cantidad_gastos }}</p>
+                    </div>
+                </article>
 
-                <div class="tarjeta">
-                    <h3>Categorías</h3>
-                    <p>{{ cantidad_categorias }}</p>
-                </div>
-
+                <article class="card card-summary">
+                    <div class="card-icon card-icon-amber" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+                            <circle cx="7" cy="7" r="1" fill="currentColor" stroke="none"/>
+                        </svg>
+                    </div>
+                    <div class="card-body">
+                        <p class="card-label">Categorías</p>
+                        <p class="card-value">{{ cantidad_categorias }}</p>
+                    </div>
+                </article>
             </section>
-            <section class="tabla-gastos">
 
-                <h2>Últimos gastos</h2>
+            <div class="content-grid">
+                <section class="panel panel-form" id="nuevo-gasto" aria-labelledby="titulo-form">
+                    <div class="panel-header">
+                        <div>
+                            <p class="panel-eyebrow">Nuevo movimiento</p>
+                            <h2 id="titulo-form">Registrar nuevo gasto</h2>
+                            <p class="panel-subtitle">Completa los datos para guardar un gasto.</p>
+                        </div>
+                    </div>
 
-                <table>
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Nombre</th>
-                            <th>Importe</th>
-                            <th>Categoría</th>
-                        </tr>
-                    </thead>
+                    <form class="expense-form" method="POST" action="/">
+                        <div class="form-grid">
+                            <div class="field">
+                                <label class="field-label" for="nombre">Nombre del gasto</label>
+                                <input class="field-input" type="text" id="nombre" name="nombre" placeholder="Ej. Supermercado" required maxlength="100">
+                            </div>
 
-                    <tbody>
-                        {% for gasto in gastos %}
-                        <tr>
-                            <td>{{ gasto.id }}</td>
-                            <td>{{ gasto.nombre }}</td>
-                            <td>$ {{ gasto.importe }}</td>
-                            <td>{{ gasto.categoria }}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                            <div class="field">
+                                <label class="field-label" for="importe">Importe</label>
+                                <div class="input-affix">
+                                    <span class="input-prefix" aria-hidden="true">$</span>
+                                    <input class="field-input field-input-affixed" type="number" id="importe" name="importe" placeholder="0.00" min="0" step="0.01" required>
+                                </div>
+                            </div>
 
-            </section>
+                            <div class="field field-full">
+                                <label class="field-label" for="categoria">Categoría</label>
+                                <input class="field-input" type="text" id="categoria" name="categoria" placeholder="Ej. Comida, Transporte, Servicios" required maxlength="50">
+                            </div>
+                        </div>
+
+                        <div class="form-actions">
+                            <p class="form-hint">Los campos marcados son obligatorios.</p>
+                            <button class="btn-primary" type="submit">
+                                <span>Registrar gasto</span>
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M5 12h14M12 5l7 7-7 7"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </form>
+                </section>
+
+                <section class="panel panel-table" id="gastos" aria-labelledby="titulo-tabla">
+                    <div class="panel-header panel-header-row">
+                        <div>
+                            <p class="panel-eyebrow">Historial</p>
+                            <h2 id="titulo-tabla">Últimos gastos</h2>
+                            <p class="panel-subtitle">Detalle de los movimientos registrados.</p>
+                        </div>
+                        <span class="count-pill">{{ cantidad_gastos }} registro{% if cantidad_gastos != 1 %}s{% endif %}</span>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table class="expenses-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="col-id">ID</th>
+                                    <th scope="col">Nombre</th>
+                                    <th scope="col" class="col-amount">Importe</th>
+                                    <th scope="col">Categoría</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for gasto in gastos %}
+                                <tr>
+                                    <td class="col-id"><span class="id-chip">#{{ gasto.id }}</span></td>
+                                    <td class="cell-name">{{ gasto.nombre }}</td>
+                                    <td class="col-amount cell-amount">$ {{ gasto.importe }}</td>
+                                    <td><span class="category-pill">{{ gasto.categoria }}</span></td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="4" class="empty-state">
+                                        <div class="empty-state-inner">
+                                            <p class="empty-title">No hay gastos registrados</p>
+                                            <p class="empty-text">Cuando agregues un gasto, aparecerá aquí.</p>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+
+            <footer class="page-footer">
+                <p>Gestor de Gastos Personales</p>
+            </footer>
         </main>
-
     </div>
-
 </body>
-
 </html>
