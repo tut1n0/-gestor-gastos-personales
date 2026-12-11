@@ -1,30 +1,102 @@
-import os
+﻿import os
+import ssl
+from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
-import psycopg
-from psycopg.rows import dict_row
+import pg8000.dbapi
 
 load_dotenv()
+
+
+class _DictCursor:
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.rowcount = -1
+
+    def execute(self, query, params=None):
+        self._cursor.execute(query, params)
+        self.rowcount = getattr(self._cursor, "rowcount", -1)
+        return self
+
+    def _to_dict(self, row):
+        if row is None:
+            return None
+        columns = [desc[0] for desc in self._cursor.description]
+        return dict(zip(columns, row))
+
+    def fetchone(self):
+        return self._to_dict(self._cursor.fetchone())
+
+    def fetchall(self):
+        columns = [desc[0] for desc in self._cursor.description]
+        return [dict(zip(columns, row)) for row in self._cursor.fetchall()]
+
+    def close(self):
+        self._cursor.close()
+
+
+class _DictConnection:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def cursor(self):
+        return _DictCursor(self._conn.cursor())
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+
+def _ssl_context_from_mode(sslmode):
+    mode = (sslmode or "require").lower()
+    if mode == "disable":
+        return None
+    if mode in ("require", "prefer", "allow"):
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        return context
+    # verify-ca / verify-full
+    return ssl.create_default_context()
+
+
+def _connect_from_url(database_url):
+    parsed = urlparse(database_url)
+    qs = parse_qs(parsed.query)
+    sslmode = qs.get("sslmode", ["require"])[0]
+    return pg8000.dbapi.connect(
+        user=unquote(parsed.username or ""),
+        password=unquote(parsed.password or ""),
+        host=parsed.hostname or "localhost",
+        port=parsed.port or 5432,
+        database=(parsed.path or "/postgres").lstrip("/") or "postgres",
+        ssl_context=_ssl_context_from_mode(sslmode),
+    )
 
 
 def conectar():
     database_url = os.getenv("DATABASE_URL")
     if database_url:
-        return psycopg.connect(database_url, row_factory=dict_row)
+        return _DictConnection(_connect_from_url(database_url))
 
     host = os.getenv("DB_HOST", "localhost")
-    port = os.getenv("DB_PORT", "5432")
+    port = int(os.getenv("DB_PORT", "5432"))
     user = os.getenv("DB_USER")
     password = os.getenv("DB_PASSWORD")
-    dbname = os.getenv("DB_NAME")
+    dbname = os.getenv("DB_NAME", "postgres")
     sslmode = os.getenv("DB_SSLMODE", "require")
 
-    return psycopg.connect(
+    conn = pg8000.dbapi.connect(
         host=host,
         port=port,
         user=user,
         password=password,
-        dbname=dbname,
-        sslmode=sslmode,
-        row_factory=dict_row,
+        database=dbname,
+        ssl_context=_ssl_context_from_mode(sslmode),
     )
+    return _DictConnection(conn)
