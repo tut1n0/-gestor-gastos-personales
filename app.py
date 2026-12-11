@@ -1,4 +1,4 @@
-﻿import os
+import os
 import re
 from functools import wraps
 
@@ -55,7 +55,7 @@ def obtener_gastos_usuario(usuario_id, categoria=None):
     cursor = None
     try:
         conexion = conectar()
-        cursor = conexion.cursor(dictionary=True)
+        cursor = conexion.cursor()
 
         cursor.execute(
             "SELECT COUNT(*) AS cantidad FROM gastos WHERE usuario_id = %s",
@@ -128,7 +128,7 @@ def obtener_gasto_por_id(gasto_id, usuario_id):
     cursor = None
     try:
         conexion = conectar()
-        cursor = conexion.cursor(dictionary=True)
+        cursor = conexion.cursor()
         cursor.execute(
             """
             SELECT id, nombre, importe, categoria
@@ -179,7 +179,7 @@ def registro():
         cursor = None
         try:
             conexion = conectar()
-            cursor = conexion.cursor(dictionary=True)
+            cursor = conexion.cursor()
             cursor.execute("SELECT id FROM usuarios WHERE email = %s", (email,))
             if cursor.fetchone():
                 flash("Ya existe una cuenta registrada con ese correo electrónico.", "error")
@@ -225,7 +225,7 @@ def login():
         cursor = None
         try:
             conexion = conectar()
-            cursor = conexion.cursor(dictionary=True)
+            cursor = conexion.cursor()
             cursor.execute(
                 "SELECT id, nombre, password_hash FROM usuarios WHERE email = %s",
                 (email,),
@@ -419,3 +419,4 @@ if __name__ == "__main__":
     if not app.config["SECRET_KEY"]:
         raise RuntimeError("Falta configurar SECRET_KEY en el archivo .env")
     app.run(debug=debug)
+

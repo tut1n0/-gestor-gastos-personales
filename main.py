@@ -8,7 +8,7 @@ def mostrar_gastos():
 
     try:
         conexion = conectar()
-        cursor = conexion.cursor(dictionary=True)
+        cursor = conexion.cursor()
 
         cursor.execute("SELECT * FROM gastos")
         resultados = cursor.fetchall()
@@ -47,10 +47,10 @@ def calcular_total():
         conexion = conectar()
         cursor = conexion.cursor()
 
-        cursor.execute("SELECT SUM(importe) FROM gastos")
+        cursor.execute("SELECT SUM(importe) AS total FROM gastos")
 
         resultado = cursor.fetchone()
-        total = resultado[0]
+        total = resultado["total"] if resultado else 0
 
         if total is None:
             total = 0
@@ -141,7 +141,7 @@ def editar_gasto():
 
     try:
         conexion = conectar()
-        cursor = conexion.cursor(dictionary=True, buffered=True)
+        cursor = conexion.cursor()
 
         cursor.execute("SELECT * FROM gastos WHERE id = %s", (id_buscado,))
         gasto = cursor.fetchone()
@@ -202,7 +202,7 @@ def consultar_categoria():
 
     try:
         conexion = conectar()
-        cursor = conexion.cursor(dictionary=True)
+        cursor = conexion.cursor()
 
         consulta = """
         SELECT * FROM gastos
@@ -320,3 +320,4 @@ while True:
         break
     else:
         print("Opcion no valida.")
+
