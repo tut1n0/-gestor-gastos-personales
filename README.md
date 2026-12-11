@@ -1,132 +1,185 @@
-# Gestor de Gastos Personales
+﻿# Gestor de Gastos Personales (Web Multiusuario)
 
-Aplicación de consola desarrollada en **Python** que permite administrar gastos personales con persistencia en **MySQL**. Desde un menú interactivo podés registrar gastos, listarlos, calcular el total gastado, consultarlos por categoría y eliminarlos.
+Aplicación web desarrollada en **Python + Flask** para administrar gastos personales con persistencia en **MySQL**. Permite que varias personas se registren, inicien sesión y gestionen sus propios gastos de forma privada e independiente.
 
-Su objetivo es ofrecer una herramienta simple y práctica para llevar el control de los gastos diarios, aplicando buenas prácticas como validación de datos y manejo de errores en el acceso a la base de datos.
+## Qué hace la aplicación
+
+- Registro de usuarios con nombre, correo electrónico y contraseña.
+- Inicio y cierre de sesión con sesiones de Flask.
+- Panel privado por usuario (cada usuario solo ve sus propios datos).
+- Registro de gastos (nombre, importe y categoría).
+- Edición y eliminación de gastos propios.
+- Filtro por categoría.
+- Resumen con total gastado, cantidad de gastos y cantidad de categorías.
+- Mensajes claros de éxito y error en la interfaz.
 
 ## Tecnologías utilizadas
 
-- **Python** — lógica de la aplicación.
-- **MySQL** — base de datos donde se almacenan los gastos.
-- **mysql-connector-python** — conector para comunicarse con MySQL.
-- **python-dotenv** — carga de credenciales desde un archivo `.env`.
-
-## Funcionalidades
-
-- **Registrar gastos** — alta de un gasto con nombre, importe y categoría.
-- **Mostrar gastos** — listado de todos los gastos registrados.
-- **Calcular el total gastado** — suma de los importes de todos los gastos.
-- **Consultar gastos por categoría** — filtrado de gastos según la categoría indicada.
-- **Eliminar gastos** — baja de un gasto a partir de su ID.
+- **Python 3**
+- **Flask** (aplicación web y sesiones)
+- **MySQL** (base de datos)
+- **mysql-connector-python** (conector a MySQL)
+- **python-dotenv** (variables de entorno)
+- **Werkzeug** (hash seguro de contraseñas, incluido con Flask)
+- **HTML / CSS** (interfaz responsive)
 
 ## Estructura del proyecto
 
-```
+```text
 gestor_gastos/
-├── main.py         # Menú principal y funciones del gestor
-├── conexion.py     # Función de conexión a MySQL usando variables de entorno
-├── .env            # Credenciales de la base de datos (no se sube al repo)
-└── .gitignore      # Excluye .env, entornos virtuales y archivos compilados
+├── app.py                  # Aplicación web Flask (auth + gastos)
+├── conexion.py             # Conexión a MySQL usando variables de entorno
+├── main.py                 # CLI legacy (consola, no multiusuario)
+├── requirements.txt        # Dependencias Python
+├── .env.example            # Ejemplo de variables de entorno (sin secretos)
+├── db/
+│   └── migrations/
+│       └── 001_multiusuario.sql  # Migración segura para multiusuario
+├── templates/
+│   ├── base.html           # Layout base
+│   ├── login.html          # Inicio de sesión
+│   ├── register.html       # Registro de usuario
+│   └── index.html          # Panel principal (gastos)
+├── static/
+│   └── style.css           # Estilos
+└── README.md
 ```
-
-- **`main.py`**: contiene el menú interactivo y las funciones `registrar_gasto`, `mostrar_gastos`, `calcular_total`, `consultar_categoria` y `eliminar_gasto`.
-- **`conexion.py`**: define `conectar()`, que lee las credenciales desde el `.env` y devuelve una conexión a MySQL.
-- **`.env`**: almacena las variables `DB_HOST`, `DB_USER`, `DB_PASSWORD` y `DB_NAME`. Está excluido del repositorio por seguridad.
-- **`.gitignore`**: evita subir credenciales, entornos virtuales y archivos innecesarios.
 
 ## Requisitos
 
-- **Python 3** instalado.
-- **Servidor MySQL** en ejecución.
-- **pip** para instalar las dependencias.
+- Python 3 instalado
+- MySQL en ejecución
+- pip
 
 ## Instalación
 
-1. Cloná el repositorio:
+1. Clona el repositorio y entra al proyecto:
 
    ```bash
    git clone <URL-del-repositorio>
    cd gestor_gastos
    ```
 
-2. Creá un entorno virtual:
+2. Crea y activa un entorno virtual:
 
    ```bash
-   python -m venv venv
+   python -m venv .venv
    ```
 
-3. Activalo:
+   **Windows (PowerShell):**
+   ```powershell
+   .\.venv\Scripts\Activate.ps1
+   ```
 
-   - **Windows (PowerShell):**
-     ```powershell
-     .\venv\Scripts\Activate.ps1
-     ```
-   - **Unix / macOS:**
-     ```bash
-     source venv/bin/activate
-     ```
+   **Linux / macOS:**
+   ```bash
+   source .venv/bin/activate
+   ```
 
-4. Instalá las dependencias:
+3. Instala las dependencias:
 
    ```bash
-   pip install mysql-connector-python python-dotenv
+   pip install -r requirements.txt
    ```
 
-5. Creá un archivo `.env` en la raíz del proyecto con tus datos de conexión (reemplazá los valores por los tuyos):
+4. Crea tu archivo `.env` a partir del ejemplo y completa los valores:
+
+   ```bash
+   copy .env.example .env
+   ```
+
+   (En Linux/macOS: `cp .env.example .env`)
+
+   Variables necesarias:
 
    ```env
    DB_HOST=localhost
    DB_USER=tu_usuario
    DB_PASSWORD=tu_password
    DB_NAME=gestor_gastos
+   SECRET_KEY=una-clave-larga-y-aleatoria
+   FLASK_DEBUG=0
    ```
 
-   > El archivo `.env` está incluido en `.gitignore`, por lo que no se sube al repositorio. Nunca compartas tus credenciales reales.
+   > No compartas tu `.env` ni subas credenciales reales al repositorio.
 
 ## Configuración de la base de datos
 
-Antes de ejecutar el programa, creá la base de datos y la tabla `gastos`. Podés hacerlo desde MySQL:
+### Base nueva
+
+Crea la base y la tabla de gastos:
 
 ```sql
-CREATE DATABASE gestor_gastos;
+CREATE DATABASE IF NOT EXISTS gestor_gastos;
 USE gestor_gastos;
 
-CREATE TABLE gastos (
+CREATE TABLE IF NOT EXISTS gastos (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL,
-    importe INT NOT NULL,
+    importe DECIMAL(10,2) NOT NULL,
     categoria VARCHAR(50) NOT NULL
 );
 ```
 
-## Ejecución
-
-Con el entorno virtual activado y la base de datos configurada, iniciá el programa desde la terminal:
+Luego ejecuta la migración multiusuario:
 
 ```bash
-python main.py
+mysql -u tu_usuario -p gestor_gastos < db/migrations/001_multiusuario.sql
 ```
 
-Se mostrará el menú principal con las opciones disponibles:
+También puedes copiar y ejecutar el contenido de `db/migrations/001_multiusuario.sql` en tu cliente MySQL.
 
+### Base existente (migración segura)
+
+La migración `db/migrations/001_multiusuario.sql`:
+- crea la tabla `usuarios` si no existe;
+- agrega `usuario_id` a `gastos` solo si falta;
+- agrega índice y clave foránea solo si faltan;
+- **no borra datos** ni recrea la base.
+
+Los gastos existentes quedan con `usuario_id = NULL` y **no se muestran** en la aplicación web (para no asignarlos arbitrariamente a un usuario). Si deseas asignarlos manualmente a un usuario específico, revisa primero los IDs y ejecuta a conciencia:
+
+```sql
+-- Ejemplo (reemplaza el ID por el usuario correcto)
+UPDATE gastos SET usuario_id = 1 WHERE usuario_id IS NULL;
 ```
-================================
-    GESTOR DE GASTOS PERSONALES
-================================
-1. Registrar gasto
-2. Mostrar gastos
-3. Calcular total gastado
-4. Consultar por categoria
-5. Eliminar gasto
-6. Salir
+
+## Ejecución
+
+Con el entorno virtual activo y el `.env` configurado:
+
+```bash
+python app.py
 ```
 
-## Manejo de errores
+La aplicación se inicia en `http://127.0.0.1:5000` (por defecto). Si `SECRET_KEY` no está configurada, la app se detendrá con un mensaje claro.
 
-El proyecto incorpora distintas validaciones para evitar datos inválidos y garantizar que los recursos se liberen correctamente:
+> Para producción, no uses `debug`. Mantén `FLASK_DEBUG=0` y ejecuta la app detrás de un servidor WSGI.
 
-- **Validación de entradas**: el nombre y la categoría no pueden quedar vacíos.
-- **Datos numéricos**: el importe y el ID se convierten con `int()` dentro de bloques `try/except`, por lo que si el usuario ingresa letras se muestra un mensaje de error y se le pide nuevamente el dato (`ValueError`).
-- **Rangos válidos**: el importe y el ID deben ser mayores que cero.
-- **Mensajes informativos**: se avisa cuando no hay gastos registrados, cuando no se encuentran gastos en una categoría o cuando el ID a eliminar no existe.
-- **Uso de `try / except / finally`**: todas las operaciones contra la base de datos están protegidas con `try/except`, y el bloque `finally` cierra el cursor y la conexión solo si fueron creados, evitando fugas de recursos.
+## Cómo crear una cuenta e iniciar sesión
+
+1. Abre `http://127.0.0.1:5000`.
+2. Haz clic en **Crear una cuenta**.
+3. Completa nombre, correo y contraseña (mínimo 8 caracteres).
+4. Inicia sesión con tu correo y contraseña.
+5. Desde el panel podrás registrar, filtrar, editar y eliminar tus gastos.
+6. Usa **Cerrar sesión** para salir de forma segura.
+
+## Seguridad implementada
+
+- Contraseñas almacenadas con hash seguro de Werkzeug (nunca en texto plano).
+- Rutas privadas protegidas con autenticación por sesión.
+- Consultas SQL parametrizadas.
+- Validación de datos en frontend y backend.
+- Verificación en servidor de que cada gasto pertenece al usuario autenticado antes de editar/eliminar.
+- `SECRET_KEY` y credenciales de BD por variables de entorno.
+- `.env` excluido por `.gitignore`.
+
+## CLI legacy
+
+`main.py` conserva la versión de consola original. No es multiusuario y no usa autenticación; se mantiene como herramienta legacy. La aplicación web recomendada es `app.py`.
+
+## Notas
+
+- Si faltan credenciales de MySQL o la migración no fue aplicada, la app mostrará errores al operar con la base de datos.
+- Los gastos históricos con `usuario_id = NULL` quedan fuera del panel web hasta que se asignen manualmente.

@@ -1,0 +1,47 @@
+﻿{% extends "base.html" %}
+{% block title %}Iniciar sesión | Gestor de Gastos{% endblock %}
+{% block body_class %}auth-body{% endblock %}
+{% block app_class %}app-auth{% endblock %}
+{% block main_class %}main-auth{% endblock %}
+
+{% block content %}
+<section class="auth-layout">
+    <div class="auth-brand-panel">
+        <div class="auth-brand-mark" aria-hidden="true">$</div>
+        <p class="eyebrow">Gestor de Gastos</p>
+        <h1>Controla tus finanzas con claridad.</h1>
+        <p class="auth-lead">Inicia sesión para acceder a tu panel personal y administrar tus gastos de forma privada.</p>
+        <ul class="auth-features">
+            <li>Registra y consulta tus gastos</li>
+            <li>Visualiza totales y categorías</li>
+            <li>Tu información, solo visible para ti</li>
+        </ul>
+    </div>
+
+    <div class="auth-card panel">
+        <div class="panel-header">
+            <p class="panel-eyebrow">Bienvenido</p>
+            <h2>Iniciar sesión</h2>
+            <p class="panel-subtitle">Ingresa con tu correo y contraseña.</p>
+        </div>
+
+        <form class="expense-form auth-form" method="POST" action="{{ url_for('login') }}">
+            <div class="field">
+                <label class="field-label" for="email">Correo electrónico</label>
+                <input class="field-input" type="email" id="email" name="email" value="{{ email or '' }}" placeholder="tu@correo.com" required autocomplete="email">
+            </div>
+
+            <div class="field">
+                <label class="field-label" for="password">Contraseña</label>
+                <input class="field-input" type="password" id="password" name="password" placeholder="Tu contraseña" required autocomplete="current-password">
+            </div>
+
+            <div class="form-actions auth-actions">
+                <button class="btn-primary" type="submit">Iniciar sesión</button>
+            </div>
+        </form>
+
+        <p class="auth-switch">¿No tienes cuenta? <a class="text-link" href="{{ url_for('registro') }}">Crear una cuenta</a></p>
+    </div>
+</section>
+{% endblock %}
