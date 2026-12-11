@@ -1,4 +1,4 @@
-﻿Flask>=3.0,<4
+Flask>=3.0,<4
 python-dotenv>=1.0,<2
 Werkzeug>=3.0,<4
 pg8000>=1.31,<2
