@@ -3,7 +3,7 @@
 
 {% macro selector_categoria(nombre, prefijo, categorias, seleccionada='') %}
 <div class="category-picker">
-    <select class="field-input" id="categoria-{{ prefijo }}" name="categoria" required data-category-select>
+    <select class="field-input" id="categoria-{{ prefijo }}" name="categoria" required data-category-select="true">
         <option value="" disabled {% if not seleccionada %}selected{% endif %}>Selecciona una categoría</option>
         {% if seleccionada and seleccionada not in categorias %}
         <option value="{{ seleccionada }}" selected>{{ seleccionada }}</option>

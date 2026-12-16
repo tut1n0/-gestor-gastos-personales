@@ -96,7 +96,7 @@
 
             document.addEventListener('change', function (event) {
                 const select = event.target;
-                if (!(select instanceof HTMLSelectElement) || !select.dataset.categorySelect) return;
+                if (!(select instanceof HTMLSelectElement) || !('categorySelect' in select.dataset)) return;
                 const field = select.closest('.category-picker');
                 if (!field) return;
                 const input = field.querySelector('[data-category-new]');
