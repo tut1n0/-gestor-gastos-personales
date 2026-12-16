@@ -9,8 +9,12 @@ Aplicación web desarrollada en **Python + Flask** para administrar gastos perso
 - Panel privado por usuario (cada usuario solo ve sus propios datos).
 - Registro de gastos (nombre, importe y categoría).
 - Edición y eliminación de gastos propios.
-- Filtro por categoría.
+- Filtro por categoría, búsqueda por nombre/categoría, ordenamiento y paginación.
 - Resumen con total gastado, cantidad de gastos y cantidad de categorías.
+- Indicadores del mes seleccionado y comparación con el mes anterior.
+- Presupuestos por categoría y mes, con alertas de consumo y desvío.
+- Exportación a Excel (.xlsx) y CSV del mes seleccionado, con filtros aplicados.
+- Edición de gastos en modal y confirmación de acciones en diálogo.
 - Mensajes claros de éxito y error en la interfaz.
 
 ## Tecnologías utilizadas
@@ -21,7 +25,8 @@ Aplicación web desarrollada en **Python + Flask** para administrar gastos perso
 - **psycopg** (conector a PostgreSQL)
 - **python-dotenv** (variables de entorno)
 - **Werkzeug** (hash seguro de contraseñas, incluido con Flask)
-- **HTML / CSS** (interfaz responsive)
+- **HTML / CSS / JavaScript** (interfaz responsive)
+- **openpyxl** (exportación a Excel)
 - **Vercel** (hosting público, serverless)
 
 ## Estructura del proyecto
@@ -177,24 +182,30 @@ Abre `http://127.0.0.1:5000`.
 Ejecutar después de las migraciones anteriores:
 
 - `db/migrations/002_resumen_mensual.sql`
+- `db/migrations/003_presupuestos.sql`
 
 Esta migración es segura: agrega columnas `tipo_gasto` y `fecha` (NULL para gastos existentes), constraint de tipo e índice. No borra ni recrea datos.
+`003_presupuestos.sql` crea la tabla de presupuestos por usuario, categoría, año y mes.
 Los gastos existentes quedan sin clasificar/sin fecha: no se inventan valores; hasta que se editen no se incluyen en el resumen mensual (la app lo informa).
 
 ### Cómo probar
 
-1. Ejecutar `002_resumen_mensual.sql` en Supabase.
+1. Ejecutar `002_resumen_mensual.sql` y `003_presupuestos.sql` en Supabase.
 2. Iniciar sesión y registrar gastos indicando tipo (Necesario/Innecesario) y fecha.
 3. Abrir **Resumen mensual**, cambiar mes/año y verificar totales/porcentajes.
-4. Probar un mes sin gastos (debe mostrar mensaje, sin errores).
-5. Con otro usuario, confirmar que no ve gastos/resumen del primero.
+4. Definir presupuestos por categoría y comprobar las alertas de consumo/desvío.
+5. Buscar, ordenar y paginar gastos; exportar el mes seleccionado a Excel y CSV.
+6. Probar un mes sin gastos (debe mostrar mensaje, sin errores).
+7. Con otro usuario, confirmar que no ve gastos/resumen del primero.
 
 ## Checklist de prueba manual (post-deploy)
 
-- [ ] Ejecutar `000_base_postgres.sql` y `001_multiusuario.sql` en Supabase.
+- [ ] Ejecutar `000_base_postgres.sql`, `001_multiusuario.sql`, `002_resumen_mensual.sql` y `003_presupuestos.sql` en Supabase.
 - [ ] Registro de usuario nuevo (y rechazo de email duplicado).
 - [ ] Login/logout.
 - [ ] Crear/editar/eliminar gasto propio.
-- [ ] Filtro por categoría.
+- [ ] Filtro por categoría, búsqueda, orden y paginación.
+- [ ] Exportación a Excel y CSV del mes seleccionado.
+- [ ] Presupuestos por categoría/mes con alertas.
 - [ ] Segundo usuario: no ve ni puede modificar gastos del primero.
 - [ ] Verificar filas en Supabase (`usuarios`, `gastos.usuario_id`).

@@ -1,6 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Panel | Gestor de Gastos{% endblock %}
 
+{% macro selector_categoria(nombre, prefijo, categorias, seleccionada='') %}
+<div class="category-picker">
+    <select class="field-input" id="categoria-{{ prefijo }}" name="categoria" required data-category-select>
+        <option value="" disabled {% if not seleccionada %}selected{% endif %}>Selecciona una categoría</option>
+        {% if seleccionada and seleccionada not in categorias %}
+        <option value="{{ seleccionada }}" selected>{{ seleccionada }}</option>
+        {% endif %}
+        {% for cat in categorias %}
+        <option value="{{ cat }}" {% if seleccionada == cat %}selected{% endif %}>{{ cat }}</option>
+        {% endfor %}
+        <option value="__nueva__">+ Nueva categoría</option>
+    </select>
+    <input class="field-input" type="text" name="categoria_nueva" id="categoria-nueva-{{ prefijo }}"
+           placeholder="Escribe la nueva categoría" maxlength="50" data-category-new hidden disabled>
+</div>
+{% endmacro %}
+
 {% block sidebar %}
 <aside class="sidebar">
     <div class="sidebar-brand">
@@ -21,15 +38,15 @@
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Inicio</span>
         </a>
-        <a class="nav-link" href="{{ url_for('inicio') }}#resumen-mensual">
+        <a class="nav-link" href="{{ url_for('inicio', mes=resumen_mensual.mes, anio=resumen_mensual.anio) }}#resumen-mensual">
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Resumen mensual</span>
         </a>
-        <a class="nav-link" href="{{ url_for('inicio') }}#gastos">
+        <a class="nav-link" href="{{ url_for('inicio', mes=resumen_mensual.mes, anio=resumen_mensual.anio) }}#gastos">
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Mis gastos</span>
         </a>
-        <a class="nav-link" href="{{ url_for('inicio') }}#nuevo-gasto">
+        <a class="nav-link" href="{{ url_for('inicio', mes=resumen_mensual.mes, anio=resumen_mensual.anio) }}#nuevo-gasto">
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Registrar gasto</span>
         </a>
@@ -49,13 +66,13 @@
 <header class="page-header">
     <div>
         <p class="eyebrow">Panel principal</p>
-        <h1>Gestor de Gastos</h1>
-        <p class="page-subtitle">Administra tus gastos personales con claridad.</p>
+        <h1>Hola, {{ usuario.nombre }}</h1>
+        <p class="page-subtitle">Administra tus gastos, controla tus presupuestos y exporta tu información.</p>
     </div>
     <div class="header-meta">
         <div class="header-badge">
             <span class="badge-dot" aria-hidden="true"></span>
-            <span>Resumen actualizado</span>
+            <span>Período: {{ resumen_mensual.mes_nombre }} {{ resumen_mensual.anio }}</span>
         </div>
         <form method="POST" action="{{ url_for('logout') }}" class="logout-form-mobile">
             <button type="submit" class="btn-secondary">Cerrar sesión</button>
@@ -65,7 +82,7 @@
 {% endblock %}
 
 {% block content %}
-<section class="summary" id="resumen" aria-label="Resumen">
+<section class="summary summary-four" id="resumen" aria-label="Indicadores del mes">
     <article class="card card-summary">
         <div class="card-icon card-icon-green" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -73,8 +90,14 @@
             </svg>
         </div>
         <div class="card-body">
-            <p class="card-label">Total gastado</p>
-            <p class="card-value">$ {{ total_gastado }}</p>
+            <p class="card-label">Total del mes</p>
+            <p class="card-value">$ {{ resumen_mensual.total_mostrar }}</p>
+            <p class="card-meta {% if resumen_mensual.variacion_tendencia == 'sube' %}trend-up{% elif resumen_mensual.variacion_tendencia == 'baja' %}trend-down{% endif %}">
+                {% if resumen_mensual.variacion_porcentaje is not none %}
+                {{ '↑' if resumen_mensual.variacion_tendencia == 'sube' else '↓' if resumen_mensual.variacion_tendencia == 'baja' else '=' }}
+                {{ resumen_mensual.variacion_porcentaje }}% vs. {{ resumen_mensual.mes_anterior_nombre }}
+                {% else %}Sin comparativa anterior{% endif %}
+            </p>
         </div>
     </article>
 
@@ -87,8 +110,22 @@
             </svg>
         </div>
         <div class="card-body">
-            <p class="card-label">Cantidad de gastos</p>
-            <p class="card-value">{{ cantidad_gastos }}</p>
+            <p class="card-label">Gastos del mes</p>
+            <p class="card-value">{{ resumen_mensual.cantidad }}</p>
+            <p class="card-meta">{{ resumen_mensual.cantidad_anterior }} en {{ resumen_mensual.mes_anterior_nombre }}</p>
+        </div>
+    </article>
+
+    <article class="card card-summary">
+        <div class="card-icon card-icon-purple" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 3v18h18M7 16l4-5 3 3 5-7"/>
+            </svg>
+        </div>
+        <div class="card-body">
+            <p class="card-label">Presupuesto usado</p>
+            <p class="card-value">{{ presupuestos.porcentaje_total }}%</p>
+            <p class="card-meta">$ {{ presupuestos.total_gastado_mostrar }} de $ {{ presupuestos.total_limite_mostrar }}</p>
         </div>
     </article>
 
@@ -100,8 +137,9 @@
             </svg>
         </div>
         <div class="card-body">
-            <p class="card-label">Categorías</p>
-            <p class="card-value">{{ cantidad_categorias }}</p>
+            <p class="card-label">Historial total</p>
+            <p class="card-value">$ {{ total_gastado }}</p>
+            <p class="card-meta">{{ cantidad_gastos }} registros · {{ cantidad_categorias }} categorías</p>
         </div>
     </article>
 </section>
@@ -111,30 +149,38 @@
         <div>
             <p class="panel-eyebrow">Análisis</p>
             <h2 id="titulo-resumen-mensual">Resumen mensual</h2>
-            <p class="panel-subtitle">Revisa cómo se distribuyen tus gastos necesarios e innecesarios.</p>
+            <p class="panel-subtitle">Revisa cómo se distribuyen tus gastos, compara el mes y controla tus límites.</p>
         </div>
-        <form method="GET" action="{{ url_for('inicio') }}#resumen-mensual" class="month-picker">
-            <div class="month-picker-field">
-                <label class="field-label" for="mes">Mes</label>
-                <select class="field-input month-select" id="mes" name="mes" onchange="this.form.submit()">
-                    {% for num, nombre in meses.items() %}
-                    <option value="{{ num }}" {% if resumen_mensual.mes == num %}selected{% endif %}>{{ nombre }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="month-picker-field">
-                <label class="field-label" for="anio">Año</label>
-                <select class="field-input month-select" id="anio" name="anio" onchange="this.form.submit()">
-                    {% for a in anios %}
-                    <option value="{{ a }}" {% if resumen_mensual.anio == a %}selected{% endif %}>{{ a }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            {% if categoria_filtro %}
-            <input type="hidden" name="categoria" value="{{ categoria_filtro }}">
-            {% endif %}
-            <noscript><button type="submit" class="btn-secondary btn-small">Ver</button></noscript>
-        </form>
+        <div class="monthly-controls">
+            <a class="btn-export" href="{{ url_for('exportar_resumen_csv', mes=resumen_mensual.mes, anio=resumen_mensual.anio) }}">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/>
+                    <path d="M14 2v5h5M12 18v-6m-3 3 3 3 3-3"/>
+                </svg>
+                <span>Resumen CSV</span>
+            </a>
+            <form method="GET" action="{{ url_for('inicio') }}#resumen-mensual" class="month-picker">
+                <div class="month-picker-field">
+                    <label class="field-label" for="mes">Mes</label>
+                    <select class="field-input month-select" id="mes" name="mes" onchange="this.form.submit()">
+                        {% for num, nombre in meses.items() %}
+                        <option value="{{ num }}" {% if resumen_mensual.mes == num %}selected{% endif %}>{{ nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="month-picker-field">
+                    <label class="field-label" for="anio">Año</label>
+                    <select class="field-input month-select" id="anio" name="anio" onchange="this.form.submit()">
+                        {% for a in anios %}
+                        <option value="{{ a }}" {% if resumen_mensual.anio == a %}selected{% endif %}>{{ a }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% if busqueda %}<input type="hidden" name="q" value="{{ busqueda }}">{% endif %}
+                {% if categoria_filtro %}<input type="hidden" name="categoria" value="{{ categoria_filtro }}">{% endif %}
+                <noscript><button type="submit" class="btn-secondary btn-small">Ver</button></noscript>
+            </form>
+        </div>
     </div>
 
     {% if resumen_mensual.sin_fecha > 0 %}
@@ -166,6 +212,75 @@
             <p class="monthly-stat-meta">{% if resumen_mensual.cantidad_sin_clasificar > 0 %}{{ resumen_mensual.cantidad_sin_clasificar }} sin clasificar{% else %}en el período{% endif %}</p>
         </article>
     </div>
+
+    <section class="budget-section" id="presupuestos" aria-labelledby="titulo-presupuestos">
+        <div class="budget-header">
+            <div>
+                <p class="panel-eyebrow">Control de límites</p>
+                <h3 id="titulo-presupuestos">Presupuestos por categoría</h3>
+                <p class="panel-subtitle">Define cuánto puedes gastar en cada categoría durante {{ resumen_mensual.mes_nombre }} {{ resumen_mensual.anio }}.</p>
+            </div>
+            <span class="count-pill">{{ presupuestos["items"]|length }} configurado{% if presupuestos["items"]|length != 1 %}s{% endif %}</span>
+        </div>
+
+        {% if not presupuestos.disponible %}
+        <div class="monthly-notice">
+            <span class="monthly-notice-dot" aria-hidden="true"></span>
+            <p>Para usar presupuestos ejecuta la migración <strong>db/migrations/003_presupuestos.sql</strong> en tu base de datos.</p>
+        </div>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('guardar_presupuesto') }}" class="budget-form">
+            <input type="hidden" name="mes" value="{{ resumen_mensual.mes }}">
+            <input type="hidden" name="anio" value="{{ resumen_mensual.anio }}">
+            <div class="field">
+                <label class="field-label" for="categoria-presupuesto">Categoría</label>
+                {{ selector_categoria('categoria', 'presupuesto', categorias) }}
+            </div>
+            <div class="field">
+                <label class="field-label" for="limite-presupuesto">Límite mensual</label>
+                <div class="input-affix">
+                    <span class="input-prefix" aria-hidden="true">$</span>
+                    <input class="field-input field-input-affixed" type="number" id="limite-presupuesto" name="limite" placeholder="0.00" min="0.01" step="0.01" required>
+                </div>
+            </div>
+            <button type="submit" class="btn-primary btn-small">Guardar presupuesto</button>
+        </form>
+
+        {% if presupuestos["items"] %}
+        <div class="budget-list">
+            {% for item in presupuestos["items"] %}
+            <article class="budget-item budget-{{ item.estado }}">
+                <div class="budget-item-head">
+                    <div>
+                        <p class="budget-category">{{ item.categoria }}</p>
+                        <p class="budget-detail">$ {{ item.gastado_mostrar }} de $ {{ item.limite_mostrar }}</p>
+                    </div>
+                    <div class="budget-item-side">
+                        <span class="budget-pct">{{ item.porcentaje }}%</span>
+                        <form method="POST" action="{{ url_for('eliminar_presupuesto') }}" class="inline-form" data-confirm="¿Eliminar el presupuesto de {{ item.categoria }} para este mes?">
+                            <input type="hidden" name="mes" value="{{ resumen_mensual.mes }}">
+                            <input type="hidden" name="anio" value="{{ resumen_mensual.anio }}">
+                            <input type="hidden" name="categoria" value="{{ item.categoria }}">
+                            <button type="submit" class="btn-ghost btn-small">Quitar</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="budget-track" role="progressbar" aria-valuenow="{{ item.porcentaje if item.porcentaje <= 100 else 100 }}" aria-valuemin="0" aria-valuemax="100">
+                    <div class="budget-fill" style="width: {{ item.porcentaje if item.porcentaje <= 100 else 100 }}%;"></div>
+                </div>
+                <p class="budget-status">
+                    {% if item.estado == 'excedido' %}Excedido por $ {{ item.restante_mostrar }}
+                    {% elif item.estado == 'alerta' %}Alerta: queda $ {{ item.restante_mostrar }}
+                    {% else %}Disponible $ {{ item.restante_mostrar }}{% endif %}
+                </p>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="budget-empty">Aún no hay presupuestos para este mes. Establece un límite para empezar a controlar tus gastos.</p>
+        {% endif %}
+    </section>
 
     {% if not resumen_mensual.tiene_datos %}
     <div class="monthly-empty">
@@ -304,13 +419,8 @@
                 </div>
 
                 <div class="field field-full">
-                    <label class="field-label" for="categoria">Categoría</label>
-                    <input class="field-input" type="text" id="categoria" name="categoria" placeholder="Ej. Comida, Transporte, Servicios" required maxlength="50" list="categorias-sugeridas">
-                    <datalist id="categorias-sugeridas">
-                        {% for cat in categorias %}
-                        <option value="{{ cat }}">
-                        {% endfor %}
-                    </datalist>
+                    <label class="field-label" for="categoria-nuevo">Categoría</label>
+                    {{ selector_categoria('categoria', 'nuevo', categorias) }}
                 </div>
             </div>
 
@@ -331,25 +441,64 @@
             <div>
                 <p class="panel-eyebrow">Historial</p>
                 <h2 id="titulo-tabla">Mis gastos</h2>
-                <p class="panel-subtitle">Detalle de tus movimientos registrados.</p>
+                <p class="panel-subtitle">{{ cantidad_filtrada }} resultado{% if cantidad_filtrada != 1 %}s{% endif %} de {{ cantidad_gastos }} registros.</p>
             </div>
-            <span class="count-pill">{{ cantidad_gastos }} registro{% if cantidad_gastos != 1 %}s{% endif %}</span>
+            <span class="count-pill">Página {{ pagina }} de {{ total_paginas }}</span>
         </div>
 
         <div class="table-toolbar">
-            <form method="GET" action="{{ url_for('inicio') }}" class="filter-form">
-                <label class="filter-label" for="filtro-categoria">Filtrar por categoría</label>
-                <div class="filter-controls">
-                    <select class="field-input filter-select" id="filtro-categoria" name="categoria">
-                        <option value="">Todas las categorías</option>
-                        {% for cat in categorias %}
-                        <option value="{{ cat }}" {% if categoria_filtro == cat %}selected{% endif %}>{{ cat }}</option>
-                        {% endfor %}
-                    </select>
-                    <button type="submit" class="btn-secondary btn-small">Filtrar</button>
-                    {% if categoria_filtro %}
-                    <a class="btn-ghost btn-small" href="{{ url_for('inicio') }}">Limpiar</a>
-                    {% endif %}
+            <form method="GET" action="{{ url_for('inicio') }}#gastos" class="filter-form">
+                <div class="filter-main">
+                    <div class="filter-controls filter-controls-advanced">
+                        <div class="filter-field">
+                            <label class="filter-label" for="buscar-gasto">Buscar</label>
+                            <input class="field-input filter-search" type="search" id="buscar-gasto" name="q" value="{{ busqueda }}" placeholder="Nombre o categoría" maxlength="100">
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" for="filtro-categoria">Categoría</label>
+                            <select class="field-input filter-select" id="filtro-categoria" name="categoria">
+                                <option value="">Todas las categorías</option>
+                                {% for cat in categorias %}
+                                <option value="{{ cat }}" {% if categoria_filtro == cat %}selected{% endif %}>{{ cat }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" for="orden-gastos">Ordenar</label>
+                            <select class="field-input filter-order" id="orden-gastos" name="orden">
+                                <option value="fecha_desc" {% if orden == 'fecha_desc' %}selected{% endif %}>Fecha: reciente</option>
+                                <option value="fecha_asc" {% if orden == 'fecha_asc' %}selected{% endif %}>Fecha: antigua</option>
+                                <option value="importe_desc" {% if orden == 'importe_desc' %}selected{% endif %}>Importe: mayor</option>
+                                <option value="importe_asc" {% if orden == 'importe_asc' %}selected{% endif %}>Importe: menor</option>
+                                <option value="nombre_asc" {% if orden == 'nombre_asc' %}selected{% endif %}>Nombre: A-Z</option>
+                            </select>
+                        </div>
+                        <input type="hidden" name="mes" value="{{ resumen_mensual.mes }}">
+                        <input type="hidden" name="anio" value="{{ resumen_mensual.anio }}">
+                        <button type="submit" class="btn-secondary btn-small">Aplicar</button>
+                        {% if busqueda or categoria_filtro or orden != 'fecha_desc' %}
+                        <a class="btn-ghost btn-small" href="{{ url_for('inicio', mes=resumen_mensual.mes, anio=resumen_mensual.anio) }}#gastos">Limpiar</a>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="toolbar-actions">
+                    <p class="export-hint">Los archivos incluyen el mes seleccionado{% if categoria_filtro %}, la categoría activa{% endif %}{% if busqueda %} y tu búsqueda{% endif %}.</p>
+                    <div class="export-buttons">
+                        <a class="btn-export" href="{{ url_for('exportar_gastos', mes=resumen_mensual.mes, anio=resumen_mensual.anio, categoria=categoria_filtro, q=busqueda, orden=orden) }}">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/>
+                                <path d="M14 2v5h5M9 13l3 3 3-3M12 10v6"/>
+                            </svg>
+                            <span>Excel</span>
+                        </a>
+                        <a class="btn-export btn-export-muted" href="{{ url_for('exportar_gastos_csv', mes=resumen_mensual.mes, anio=resumen_mensual.anio, categoria=categoria_filtro, q=busqueda) }}">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/>
+                                <path d="M14 2v5h5M8 13h8M8 17h8"/>
+                            </svg>
+                            <span>CSV</span>
+                        </a>
+                    </div>
                 </div>
             </form>
         </div>
@@ -385,41 +534,8 @@
                         </td>
                         <td class="cell-date">{{ gasto.fecha_mostrar }}</td>
                         <td class="col-actions">
-                            <details class="edit-details">
-                                <summary class="btn-ghost btn-small">Editar</summary>
-                                <div class="edit-popover">
-                                    <form method="POST" action="{{ url_for('editar_gasto', gasto_id=gasto.id) }}" class="inline-edit-form">
-                                        <div class="field">
-                                            <label class="field-label" for="nombre-{{ gasto.id }}">Nombre</label>
-                                            <input class="field-input" type="text" id="nombre-{{ gasto.id }}" name="nombre" value="{{ gasto.nombre }}" required maxlength="100">
-                                        </div>
-                                        <div class="field">
-                                            <label class="field-label" for="importe-{{ gasto.id }}">Importe</label>
-                                            <input class="field-input" type="number" id="importe-{{ gasto.id }}" name="importe" value="{{ gasto.importe }}" min="0" step="0.01" required>
-                                        </div>
-                                        <div class="field">
-                                            <label class="field-label" for="categoria-{{ gasto.id }}">Categoría</label>
-                                            <input class="field-input" type="text" id="categoria-{{ gasto.id }}" name="categoria" value="{{ gasto.categoria }}" required maxlength="50">
-                                        </div>
-                                        <div class="field">
-                                            <label class="field-label" for="tipo-{{ gasto.id }}">Tipo</label>
-                                            <select class="field-input" id="tipo-{{ gasto.id }}" name="tipo_gasto" required>
-                                                <option value="" disabled {% if not gasto.tipo_gasto %}selected{% endif %}>Selecciona</option>
-                                                <option value="necesario" {% if gasto.tipo_gasto == 'necesario' %}selected{% endif %}>Necesario</option>
-                                                <option value="innecesario" {% if gasto.tipo_gasto == 'innecesario' %}selected{% endif %}>Innecesario</option>
-                                            </select>
-                                        </div>
-                                        <div class="field">
-                                            <label class="field-label" for="fecha-{{ gasto.id }}">Fecha</label>
-                                            <input class="field-input" type="date" id="fecha-{{ gasto.id }}" name="fecha" value="{{ gasto.fecha_iso }}" required>
-                                        </div>
-                                        <div class="inline-edit-actions">
-                                            <button type="submit" class="btn-primary btn-small">Guardar</button>
-                                        </div>
-                                    </form>
-                                </div>
-                            </details>
-                            <form method="POST" action="{{ url_for('eliminar_gasto', gasto_id=gasto.id) }}" class="inline-form" onsubmit="return confirm('¿Eliminar este gasto? Esta acción no se puede deshacer.');">
+                            <button type="button" class="btn-ghost btn-small" data-dialog-open="editar-{{ gasto.id }}">Editar</button>
+                            <form method="POST" action="{{ url_for('eliminar_gasto', gasto_id=gasto.id) }}" class="inline-form" data-confirm="¿Eliminar este gasto? Esta acción no se puede deshacer.">
                                 <button type="submit" class="btn-danger btn-small">Eliminar</button>
                             </form>
                         </td>
@@ -428,8 +544,8 @@
                     <tr>
                         <td colspan="7" class="empty-state">
                             <div class="empty-state-inner">
-                                <p class="empty-title">{% if categoria_filtro %}No hay gastos en esta categoría{% else %}No hay gastos registrados{% endif %}</p>
-                                <p class="empty-text">{% if categoria_filtro %}Prueba con otra categoría o limpia el filtro.{% else %}Cuando agregues un gasto, aparecerá aquí.{% endif %}</p>
+                                <p class="empty-title">{% if busqueda or categoria_filtro %}No hay gastos para estos filtros{% else %}No hay gastos registrados{% endif %}</p>
+                                <p class="empty-text">{% if busqueda or categoria_filtro %}Prueba con otros criterios o limpia los filtros.{% else %}Cuando agregues un gasto, aparecerá aquí.{% endif %}</p>
                             </div>
                         </td>
                     </tr>
@@ -437,6 +553,62 @@
                 </tbody>
             </table>
         </div>
+
+        {% if total_paginas > 1 %}
+        <nav class="pagination" aria-label="Paginación de gastos">
+            {% if pagina > 1 %}
+            <a class="btn-secondary btn-small" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=pagina - 1) }}#gastos">Anterior</a>
+            {% endif %}
+            {% for numero in range(1, total_paginas + 1) %}
+            <a class="page-link {% if numero == pagina %}is-current{% endif %}" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=numero) }}#gastos">{{ numero }}</a>
+            {% endfor %}
+            {% if pagina < total_paginas %}
+            <a class="btn-secondary btn-small" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=pagina + 1) }}#gastos">Siguiente</a>
+            {% endif %}
+        </nav>
+        {% endif %}
     </section>
 </div>
+
+{% for gasto in gastos %}
+<dialog class="edit-dialog" id="editar-{{ gasto.id }}" aria-labelledby="titulo-editar-{{ gasto.id }}">
+    <div class="dialog-head">
+        <div>
+            <p class="panel-eyebrow">Editar registro #{{ gasto.id }}</p>
+            <h2 id="titulo-editar-{{ gasto.id }}">{{ gasto.nombre }}</h2>
+        </div>
+        <button type="button" class="btn-ghost btn-small" data-dialog-close aria-label="Cerrar">×</button>
+    </div>
+    <form method="POST" action="{{ url_for('editar_gasto', gasto_id=gasto.id) }}" class="inline-edit-form">
+        <div class="field">
+            <label class="field-label" for="nombre-{{ gasto.id }}">Nombre</label>
+            <input class="field-input" type="text" id="nombre-{{ gasto.id }}" name="nombre" value="{{ gasto.nombre }}" required maxlength="100">
+        </div>
+        <div class="field">
+            <label class="field-label" for="importe-{{ gasto.id }}">Importe</label>
+            <input class="field-input" type="number" id="importe-{{ gasto.id }}" name="importe" value="{{ gasto.importe }}" min="0" step="0.01" required>
+        </div>
+        <div class="field">
+            <label class="field-label" for="categoria-{{ gasto.id }}">Categoría</label>
+            {{ selector_categoria('categoria', gasto.id, categorias, gasto.categoria) }}
+        </div>
+        <div class="field">
+            <label class="field-label" for="tipo-{{ gasto.id }}">Tipo</label>
+            <select class="field-input" id="tipo-{{ gasto.id }}" name="tipo_gasto" required>
+                <option value="" disabled {% if not gasto.tipo_gasto %}selected{% endif %}>Selecciona</option>
+                <option value="necesario" {% if gasto.tipo_gasto == 'necesario' %}selected{% endif %}>Necesario</option>
+                <option value="innecesario" {% if gasto.tipo_gasto == 'innecesario' %}selected{% endif %}>Innecesario</option>
+            </select>
+        </div>
+        <div class="field">
+            <label class="field-label" for="fecha-{{ gasto.id }}">Fecha</label>
+            <input class="field-input" type="date" id="fecha-{{ gasto.id }}" name="fecha" value="{{ gasto.fecha_iso }}" required>
+        </div>
+        <div class="dialog-actions">
+            <button type="button" class="btn-secondary" data-dialog-close>Cancelar</button>
+            <button type="submit" class="btn-primary">Guardar cambios</button>
+        </div>
+    </form>
+</dialog>
+{% endfor %}
 {% endblock %}
