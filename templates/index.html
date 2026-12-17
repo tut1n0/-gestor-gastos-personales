@@ -73,11 +73,17 @@
         <h1>Hola, {{ usuario.nombre }}</h1>
         <p class="page-subtitle">Administra tus gastos, controla tus presupuestos y exporta tu información.</p>
     </div>
-    <div class="header-meta">
+        <div class="header-meta">
         <div class="header-badge">
             <span class="badge-dot" aria-hidden="true"></span>
             <span>Período: {{ resumen_mensual.mes_nombre }} {{ resumen_mensual.anio }}</span>
         </div>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">
+            <span class="theme-toggle-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+            </span>
+            <span data-theme-label>Modo nocturno</span>
+        </button>
         <form method="POST" action="{{ url_for('logout') }}" class="logout-form-mobile">
             <button type="submit" class="btn-secondary">Cerrar sesión</button>
         </form>
