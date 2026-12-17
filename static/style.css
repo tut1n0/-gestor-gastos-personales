@@ -68,6 +68,18 @@ button, input {
     color: inherit;
 }
 
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 /* ========== Layout ========== */
 .app {
     display: flex;
@@ -94,6 +106,33 @@ button, input {
     align-items: center;
     gap: 14px;
     padding: 4px 4px 8px;
+}
+
+.sidebar-collapse {
+    width: 32px;
+    height: 32px;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: #c7d6e4;
+    cursor: pointer;
+    transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.sidebar-collapse svg {
+    width: 17px;
+    height: 17px;
+}
+
+.sidebar-collapse:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.24);
 }
 
 .brand-mark {
@@ -747,6 +786,10 @@ button, input {
         padding: 24px 20px;
     }
 
+    html.sidebar-collapsed .main {
+        padding: 24px 20px;
+    }
+
     .page-header {
         flex-direction: column;
         align-items: flex-start;
@@ -1077,6 +1120,51 @@ button, input {
     gap: 12px;
     flex-wrap: wrap;
 }
+
+.sidebar-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-muted);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: color var(--transition), border-color var(--transition), background-color var(--transition);
+}
+
+.sidebar-toggle svg {
+    width: 16px;
+    height: 16px;
+}
+
+.sidebar-toggle:hover {
+    color: var(--ink);
+    border-color: #9fb5c9;
+    background: var(--surface-alt);
+}
+
+html[data-theme="dark"] .sidebar-toggle:hover {
+    border-color: #56718a;
+}
+
+html.sidebar-collapsed .app {
+    max-width: none;
+}
+
+html.sidebar-collapsed .sidebar {
+    display: none;
+}
+
+html.sidebar-collapsed .main {
+    padding-left: 48px;
+    padding-right: 48px;
+}
+
 .logout-form-mobile {
     display: none;
 }

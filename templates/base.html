@@ -17,6 +17,9 @@
             document.documentElement.setAttribute('data-theme', theme);
             var meta = document.querySelector('meta[name="theme-color"]');
             if (meta) meta.setAttribute('content', theme === 'dark' ? '#101923' : '#1c2f42');
+            var sidebarCollapsed = false;
+            try { sidebarCollapsed = localStorage.getItem('sidebarCollapsed') === 'true'; } catch (e) {}
+            if (sidebarCollapsed) document.documentElement.classList.add('sidebar-collapsed');
         })();
     </script>
 </head>
@@ -159,6 +162,24 @@
                 if (!toggle) return;
                 var current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
                 applyTheme(current === 'dark' ? 'light' : 'dark');
+            });
+
+            function applySidebar(collapsed) {
+                document.documentElement.classList.toggle('sidebar-collapsed', collapsed);
+                try { localStorage.setItem('sidebarCollapsed', collapsed ? 'true' : 'false'); } catch (e) {}
+                document.querySelectorAll('[data-sidebar-toggle]').forEach(function (btn) {
+                    btn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
+                    btn.setAttribute('aria-label', collapsed ? 'Mostrar menú' : 'Ocultar menú');
+                    btn.setAttribute('title', collapsed ? 'Mostrar menú' : 'Ocultar menú');
+                    var label = btn.querySelector('[data-sidebar-label]');
+                    if (label) label.textContent = collapsed ? 'Mostrar menú' : 'Ocultar menú';
+                });
+            }
+            applySidebar(document.documentElement.classList.contains('sidebar-collapsed'));
+            document.addEventListener('click', function (event) {
+                var toggle = event.target.closest('[data-sidebar-toggle]');
+                if (!toggle) return;
+                applySidebar(!document.documentElement.classList.contains('sidebar-collapsed'));
             });
         })();
     </script>

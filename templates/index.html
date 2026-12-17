@@ -26,6 +26,10 @@
             <p class="brand-name">Mi Gestor</p>
             <p class="brand-tag">Finanzas personales</p>
         </div>
+        <button type="button" class="sidebar-collapse" data-sidebar-toggle aria-pressed="false" aria-label="Ocultar menú" title="Ocultar menú">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+            <span data-sidebar-label class="sr-only">Ocultar menú</span>
+        </button>
     </div>
 
     <div class="sidebar-user">
@@ -74,6 +78,10 @@
         <p class="page-subtitle">Administra tus gastos, ahorra por mes y exporta tu información.</p>
     </div>
         <div class="header-meta">
+        <button type="button" class="sidebar-toggle" data-sidebar-toggle aria-pressed="false" aria-label="Mostrar menú" title="Mostrar menú">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+            <span data-sidebar-label>Mostrar menú</span>
+        </button>
         <div class="header-badge">
             <span class="badge-dot" aria-hidden="true"></span>
             <span>Período: {{ resumen_mensual.mes_nombre }} {{ resumen_mensual.anio }}</span>
