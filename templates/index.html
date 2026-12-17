@@ -42,6 +42,10 @@
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Resumen mensual</span>
         </a>
+        <a class="nav-link" href="{{ url_for('inicio', mes=resumen_mensual.mes, anio=resumen_mensual.anio) }}#ahorro">
+            <span class="nav-dot" aria-hidden="true"></span>
+            <span>Ahorrar</span>
+        </a>
         <a class="nav-link" href="{{ url_for('inicio', mes=resumen_mensual.mes, anio=resumen_mensual.anio) }}#gastos">
             <span class="nav-dot" aria-hidden="true"></span>
             <span>Mis gastos</span>
@@ -280,6 +284,91 @@
         {% else %}
         <p class="budget-empty">Aún no hay presupuestos para este mes. Establece un límite para empezar a controlar tus gastos.</p>
         {% endif %}
+    </section>
+
+    <section class="budget-section saving-section" id="ahorro" aria-labelledby="titulo-ahorro">
+        <div class="budget-header">
+            <div>
+                <p class="panel-eyebrow">Meta mensual</p>
+                <h3 id="titulo-ahorro">Ahorrar</h3>
+                <p class="panel-subtitle">Define cuánto quieres ahorrar en {{ resumen_mensual.mes_nombre }} {{ resumen_mensual.anio }} y registra tus depósitos.</p>
+            </div>
+            {% if ahorro.tiene_meta %}
+            <span class="count-pill {% if ahorro.completado %}count-pill-success{% endif %}">{{ ahorro.porcentaje }}%</span>
+            {% endif %}
+        </div>
+
+        {% if not ahorro.disponible %}
+        <div class="monthly-notice">
+            <span class="monthly-notice-dot" aria-hidden="true"></span>
+            <p>Para usar ahorro ejecuta la migración <strong>db/migrations/004_ahorro_mensual.sql</strong> en tu base de datos.</p>
+        </div>
+        {% endif %}
+
+        <div class="saving-grid">
+            <form method="POST" action="{{ url_for('guardar_objetivo_ahorro') }}" class="saving-form">
+                <input type="hidden" name="mes" value="{{ resumen_mensual.mes }}">
+                <input type="hidden" name="anio" value="{{ resumen_mensual.anio }}">
+                <div class="field">
+                    <label class="field-label" for="objetivo-ahorro">Monto a ahorrar</label>
+                    <div class="input-affix">
+                        <span class="input-prefix" aria-hidden="true">$</span>
+                        <input class="field-input field-input-affixed" type="number" id="objetivo-ahorro" name="objetivo" placeholder="0.00" min="0.01" step="0.01" value="{{ ahorro.objetivo if ahorro.tiene_meta else '' }}" required>
+                    </div>
+                </div>
+                <button type="submit" class="btn-primary btn-small">{{ 'Actualizar meta' if ahorro.tiene_meta else 'Guardar meta' }}</button>
+            </form>
+
+            <form method="POST" action="{{ url_for('depositar_ahorro') }}" class="saving-form">
+                <input type="hidden" name="mes" value="{{ resumen_mensual.mes }}">
+                <input type="hidden" name="anio" value="{{ resumen_mensual.anio }}">
+                <div class="field">
+                    <label class="field-label" for="deposito-ahorro">Depositar en ahorro</label>
+                    <div class="input-affix">
+                        <span class="input-prefix" aria-hidden="true">$</span>
+                        <input class="field-input field-input-affixed" type="number" id="deposito-ahorro" name="monto" placeholder="0.00" min="0.01" step="0.01" required {% if not ahorro.tiene_meta %}disabled{% endif %}>
+                    </div>
+                </div>
+                <button type="submit" class="btn-secondary btn-small" {% if not ahorro.tiene_meta %}disabled{% endif %}>Depositar</button>
+            </form>
+        </div>
+
+        <div class="saving-progress-card">
+            <div class="saving-progress-head">
+                <div>
+                    <p class="budget-category">Progreso de ahorro</p>
+                    <p class="budget-detail">
+                        {% if ahorro.tiene_meta %}
+                        $ {{ ahorro.ahorrado_mostrar }} ahorrados de $ {{ ahorro.objetivo_mostrar }}
+                        {% else %}
+                        Aún no definiste una meta para este mes.
+                        {% endif %}
+                    </p>
+                </div>
+                <div class="budget-item-side">
+                    <span class="budget-pct">{{ ahorro.porcentaje }}%</span>
+                    {% if ahorro.tiene_meta %}
+                    <form method="POST" action="{{ url_for('reiniciar_ahorro') }}" class="inline-form" data-confirm="¿Reiniciar la meta de ahorro de este mes? Se borrará el progreso.">
+                        <input type="hidden" name="mes" value="{{ resumen_mensual.mes }}">
+                        <input type="hidden" name="anio" value="{{ resumen_mensual.anio }}">
+                        <button type="submit" class="btn-ghost btn-small">Reiniciar</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="budget-track saving-track" role="progressbar" aria-label="Progreso de ahorro" aria-valuenow="{{ ahorro.porcentaje_barra }}" aria-valuemin="0" aria-valuemax="100">
+                <div class="budget-fill saving-fill" style="width: {{ ahorro.porcentaje_barra }}%;"></div>
+            </div>
+            <p class="budget-status saving-status {% if ahorro.completado %}is-complete{% endif %}">
+                {% if not ahorro.tiene_meta %}
+                Define un objetivo y deposita dinero para ver el avance.
+                {% elif ahorro.completado %}
+                Meta cumplida. Ahorraste $ {{ ahorro.ahorrado_mostrar }} de $ {{ ahorro.objetivo_mostrar }}.
+                {% else %}
+                Te faltan $ {{ ahorro.restante_mostrar }} para llegar a tu meta.
+                {% endif %}
+            </p>
+        </div>
     </section>
 
     {% if not resumen_mensual.tiene_datos %}

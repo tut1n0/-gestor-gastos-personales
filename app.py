@@ -592,6 +592,73 @@ def obtener_presupuestos(usuario_id, anio, mes, categorias):
             conexion.close()
 
 
+def obtener_ahorro(usuario_id, anio, mes):
+    conexion = None
+    cursor = None
+    try:
+        conexion = conectar()
+        cursor = conexion.cursor()
+        cursor.execute(
+            """
+            SELECT objetivo, ahorrado
+            FROM metas_ahorro
+            WHERE usuario_id = %s AND anio = %s AND mes = %s
+            """,
+            (usuario_id, anio, mes),
+        )
+        fila = cursor.fetchone()
+        if not fila:
+            return {
+                "tiene_meta": False,
+                "objetivo": 0.0,
+                "ahorrado": 0.0,
+                "restante": 0.0,
+                "objetivo_mostrar": "0",
+                "ahorrado_mostrar": "0",
+                "restante_mostrar": "0",
+                "porcentaje": 0.0,
+                "porcentaje_barra": 0.0,
+                "completado": False,
+                "disponible": True,
+            }
+        objetivo = float(fila.get("objetivo") or 0)
+        ahorrado = float(fila.get("ahorrado") or 0)
+        restante = max(objetivo - ahorrado, 0.0)
+        porcentaje = round((ahorrado / objetivo) * 100, 1) if objetivo > 0 else 0.0
+        return {
+            "tiene_meta": True,
+            "objetivo": objetivo,
+            "ahorrado": ahorrado,
+            "restante": restante,
+            "objetivo_mostrar": _formatear_monto(objetivo),
+            "ahorrado_mostrar": _formatear_monto(ahorrado),
+            "restante_mostrar": _formatear_monto(restante),
+            "porcentaje": porcentaje,
+            "porcentaje_barra": min(porcentaje, 100.0),
+            "completado": ahorrado >= objetivo and objetivo > 0,
+            "disponible": True,
+        }
+    except Exception:
+        return {
+            "tiene_meta": False,
+            "objetivo": 0.0,
+            "ahorrado": 0.0,
+            "restante": 0.0,
+            "objetivo_mostrar": "0",
+            "ahorrado_mostrar": "0",
+            "restante_mostrar": "0",
+            "porcentaje": 0.0,
+            "porcentaje_barra": 0.0,
+            "completado": False,
+            "disponible": False,
+        }
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conexion is not None:
+            conexion.close()
+
+
 def obtener_gasto_por_id(gasto_id, usuario_id):
     conexion = None
     cursor = None
@@ -778,6 +845,7 @@ def inicio():
         presupuestos = obtener_presupuestos(
             usuario["id"], anio, mes, datos["categorias"]
         )
+        ahorro = obtener_ahorro(usuario["id"], anio, mes)
         return render_template(
             "index.html",
             usuario=usuario,
@@ -785,6 +853,7 @@ def inicio():
             busqueda=busqueda,
             orden=orden,
             presupuestos=presupuestos,
+            ahorro=ahorro,
             resumen_mensual=resumen_mensual,
             meses=MESES,
             anios=list(range(date.today().year - 4, date.today().year + 2)),
@@ -808,6 +877,7 @@ def inicio():
             busqueda=busqueda,
             orden=orden,
             presupuestos=obtener_presupuestos(usuario["id"], anio, mes, []),
+            ahorro=obtener_ahorro(usuario["id"], anio, mes),
             resumen_mensual={
                 "anio": anio,
                 "mes": mes,
@@ -1024,6 +1094,128 @@ def eliminar_presupuesto():
         flash("Presupuesto eliminado correctamente.", "success")
     except Exception:
         flash("No se pudo eliminar el presupuesto. Intenta nuevamente.", "error")
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conexion is not None:
+            conexion.close()
+
+    return redirect(destino)
+
+
+@app.route("/ahorro/objetivo", methods=["POST"])
+@login_required
+def guardar_objetivo_ahorro():
+    usuario = obtener_usuario_actual()
+    mes, anio, periodo_valido = _parsear_mes_anio(
+        request.form.get("mes"), request.form.get("anio")
+    )
+    objetivo = _parsear_limite(request.form.get("objetivo"))
+    destino = url_for("inicio", mes=mes, anio=anio, _anchor="ahorro")
+
+    if not periodo_valido or objetivo is None:
+        flash("Indica un monto objetivo válido mayor a cero.", "error")
+        return redirect(destino)
+
+    conexion = None
+    cursor = None
+    try:
+        conexion = conectar()
+        cursor = conexion.cursor()
+        cursor.execute(
+            """
+            INSERT INTO metas_ahorro (usuario_id, anio, mes, objetivo, ahorrado)
+            VALUES (%s, %s, %s, %s, 0)
+            ON CONFLICT (usuario_id, anio, mes)
+            DO UPDATE SET objetivo = EXCLUDED.objetivo, actualizado_en = NOW()
+            """,
+            (usuario["id"], anio, mes, objetivo),
+        )
+        conexion.commit()
+        flash("Objetivo de ahorro guardado correctamente.", "success")
+    except Exception:
+        flash("No se pudo guardar el objetivo de ahorro. Intenta nuevamente.", "error")
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conexion is not None:
+            conexion.close()
+
+    return redirect(destino)
+
+
+@app.route("/ahorro/depositar", methods=["POST"])
+@login_required
+def depositar_ahorro():
+    usuario = obtener_usuario_actual()
+    mes, anio, periodo_valido = _parsear_mes_anio(
+        request.form.get("mes"), request.form.get("anio")
+    )
+    monto = _parsear_limite(request.form.get("monto"))
+    destino = url_for("inicio", mes=mes, anio=anio, _anchor="ahorro")
+
+    if not periodo_valido or monto is None:
+        flash("Indica un monto a depositar válido mayor a cero.", "error")
+        return redirect(destino)
+
+    conexion = None
+    cursor = None
+    try:
+        conexion = conectar()
+        cursor = conexion.cursor()
+        cursor.execute(
+            """
+            UPDATE metas_ahorro
+            SET ahorrado = ahorrado + %s, actualizado_en = NOW()
+            WHERE usuario_id = %s AND anio = %s AND mes = %s
+            """,
+            (monto, usuario["id"], anio, mes),
+        )
+        conexion.commit()
+        if cursor.rowcount == 0:
+            flash("Primero define un objetivo de ahorro para este mes.", "error")
+        else:
+            flash("Depósito registrado en tu ahorro.", "success")
+    except Exception:
+        flash("No se pudo registrar el depósito. Intenta nuevamente.", "error")
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conexion is not None:
+            conexion.close()
+
+    return redirect(destino)
+
+
+@app.route("/ahorro/reiniciar", methods=["POST"])
+@login_required
+def reiniciar_ahorro():
+    usuario = obtener_usuario_actual()
+    mes, anio, periodo_valido = _parsear_mes_anio(
+        request.form.get("mes"), request.form.get("anio")
+    )
+    destino = url_for("inicio", mes=mes, anio=anio, _anchor="ahorro")
+
+    if not periodo_valido:
+        flash("No se pudo reiniciar el ahorro.", "error")
+        return redirect(destino)
+
+    conexion = None
+    cursor = None
+    try:
+        conexion = conectar()
+        cursor = conexion.cursor()
+        cursor.execute(
+            """
+            DELETE FROM metas_ahorro
+            WHERE usuario_id = %s AND anio = %s AND mes = %s
+            """,
+            (usuario["id"], anio, mes),
+        )
+        conexion.commit()
+        flash("Meta de ahorro reiniciada correctamente.", "success")
+    except Exception:
+        flash("No se pudo reiniciar el ahorro. Intenta nuevamente.", "error")
     finally:
         if cursor is not None:
             cursor.close()

@@ -1934,3 +1934,59 @@ dialog::backdrop {
     .dialog-actions { flex-direction: column-reverse; }
     .dialog-actions button { width: 100%; justify-content: center; }
 }
+/* ========== Saving ========== */
+.saving-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+}
+.saving-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 14px;
+    align-items: end;
+    padding: 16px;
+    background: #f6f9fb;
+    border: 1px solid var(--border-light);
+    border-radius: 10px;
+}
+.saving-form .btn-primary,
+.saving-form .btn-secondary {
+    height: 46px;
+}
+.saving-progress-card {
+    padding: 16px;
+    border: 1px solid var(--border-light);
+    border-radius: 10px;
+    background: #ffffff;
+}
+.saving-progress-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.saving-track {
+    height: 12px;
+}
+.saving-fill {
+    background: linear-gradient(90deg, #4fbe9d, #1f7a64);
+    transition: width 220ms ease;
+}
+.saving-status.is-complete {
+    color: #1f6f5c;
+    font-weight: 600;
+}
+.count-pill-success {
+    background: #e8f5f1;
+    border-color: #cfe7df;
+    color: #1f6f5c;
+}
+@media (max-width: 900px) {
+    .saving-grid { grid-template-columns: minmax(0, 1fr); }
+    .saving-form { grid-template-columns: minmax(0, 1fr); }
+    .saving-form .btn-primary,
+    .saving-form .btn-secondary { width: 100%; justify-content: center; }
+}
