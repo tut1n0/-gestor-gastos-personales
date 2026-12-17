@@ -533,98 +533,6 @@ def obtener_total_mensual(usuario_id, anio, mes):
             conexion.close()
 
 
-def obtener_presupuestos(usuario_id, anio, mes, categorias):
-    conexion = None
-    cursor = None
-    try:
-        conexion = conectar()
-        cursor = conexion.cursor()
-        inicio = date(anio, mes, 1)
-        fin = date(anio + 1, 1, 1) if mes == 12 else date(anio, mes + 1, 1)
-        cursor.execute(
-            """
-            SELECT categoria, limite
-            FROM presupuestos
-            WHERE usuario_id = %s AND anio = %s AND mes = %s
-            ORDER BY categoria
-            """,
-            (usuario_id, anio, mes),
-        )
-        configurados = {fila["categoria"]: float(fila["limite"] or 0) for fila in cursor.fetchall()}
-        cursor.execute(
-            """
-            SELECT categoria, COALESCE(SUM(importe), 0) AS gastado
-            FROM gastos
-            WHERE usuario_id = %s AND fecha >= %s AND fecha < %s
-            GROUP BY categoria
-            """,
-            (usuario_id, inicio, fin),
-        )
-        gastado_por_categoria = {
-            fila["categoria"]: float(fila["gastado"] or 0) for fila in cursor.fetchall()
-        }
-        items = []
-        total_limite = 0.0
-        total_gastado = 0.0
-        for categoria, limite in configurados.items():
-            gastado = gastado_por_categoria.get(categoria, 0.0)
-            porcentaje = round((gastado / limite) * 100, 1) if limite > 0 else 0.0
-            restante = limite - gastado
-            if restante < 0:
-                estado = "excedido"
-            elif porcentaje >= 80:
-                estado = "alerta"
-            else:
-                estado = "normal"
-            items.append(
-                {
-                    "categoria": categoria,
-                    "limite": limite,
-                    "limite_mostrar": _formatear_monto(limite),
-                    "gastado": gastado,
-                    "gastado_mostrar": _formatear_monto(gastado),
-                    "restante": restante,
-                    "restante_mostrar": _formatear_monto(abs(restante)),
-                    "porcentaje": porcentaje,
-                    "estado": estado,
-                }
-            )
-            total_limite += limite
-            total_gastado += gastado
-        sin_presupuesto = [c for c in categorias if c not in configurados]
-        total_restante = total_limite - total_gastado
-        return {
-            "items": items,
-            "sin_presupuesto": sin_presupuesto,
-            "total_limite": total_limite,
-            "total_gastado": total_gastado,
-            "total_restante": total_restante,
-            "total_limite_mostrar": _formatear_monto(total_limite),
-            "total_gastado_mostrar": _formatear_monto(total_gastado),
-            "total_restante_mostrar": _formatear_monto(abs(total_restante)),
-            "porcentaje_total": round((total_gastado / total_limite) * 100, 1) if total_limite > 0 else 0.0,
-            "disponible": True,
-        }
-    except Exception:
-        return {
-            "items": [],
-            "sin_presupuesto": categorias,
-            "total_limite": 0.0,
-            "total_gastado": 0.0,
-            "total_restante": 0.0,
-            "total_limite_mostrar": "0",
-            "total_gastado_mostrar": "0",
-            "total_restante_mostrar": "0",
-            "porcentaje_total": 0.0,
-            "disponible": False,
-        }
-    finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
-
-
 def obtener_ahorro(usuario_id, anio, mes):
     conexion = None
     cursor = None
@@ -877,9 +785,6 @@ def inicio():
                 "anio_anterior": anio_anterior,
             }
         )
-        presupuestos = obtener_presupuestos(
-            usuario["id"], anio, mes, datos["categorias"]
-        )
         ahorro = obtener_ahorro(usuario["id"], anio, mes)
         return render_template(
             "index.html",
@@ -888,7 +793,6 @@ def inicio():
             busqueda=busqueda,
             tipo_filtro=tipo_filtro,
             orden=orden,
-            presupuestos=presupuestos,
             ahorro=ahorro,
             resumen_mensual=resumen_mensual,
             meses=MESES,
@@ -913,7 +817,6 @@ def inicio():
             busqueda=busqueda,
             tipo_filtro=tipo_filtro,
             orden=orden,
-            presupuestos=obtener_presupuestos(usuario["id"], anio, mes, []),
             ahorro=obtener_ahorro(usuario["id"], anio, mes),
             resumen_mensual={
                 "anio": anio,
@@ -1058,87 +961,6 @@ def eliminar_gasto(gasto_id):
             conexion.close()
 
     return redirect(url_for("inicio"))
-
-
-@app.route("/presupuestos/guardar", methods=["POST"])
-@login_required
-def guardar_presupuesto():
-    usuario = obtener_usuario_actual()
-    mes, anio, periodo_valido = _parsear_mes_anio(
-        request.form.get("mes"), request.form.get("anio")
-    )
-    categoria = _categoria_del_formulario()
-    limite = _parsear_limite(request.form.get("limite"))
-    destino = url_for("inicio", mes=mes, anio=anio, _anchor="presupuestos")
-
-    if not periodo_valido or not categoria or limite is None:
-        flash("Completa la categoría, el mes y un límite mayor a cero.", "error")
-        return redirect(destino)
-
-    conexion = None
-    cursor = None
-    try:
-        conexion = conectar()
-        cursor = conexion.cursor()
-        cursor.execute(
-            """
-            INSERT INTO presupuestos (usuario_id, categoria, anio, mes, limite)
-            VALUES (%s, %s, %s, %s, %s)
-            ON CONFLICT (usuario_id, categoria, anio, mes)
-            DO UPDATE SET limite = EXCLUDED.limite
-            """,
-            (usuario["id"], categoria, anio, mes, limite),
-        )
-        conexion.commit()
-        flash("Presupuesto guardado correctamente.", "success")
-    except Exception:
-        flash("No se pudo guardar el presupuesto. Intenta nuevamente.", "error")
-    finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
-
-    return redirect(destino)
-
-
-@app.route("/presupuestos/eliminar", methods=["POST"])
-@login_required
-def eliminar_presupuesto():
-    usuario = obtener_usuario_actual()
-    mes, anio, periodo_valido = _parsear_mes_anio(
-        request.form.get("mes"), request.form.get("anio")
-    )
-    categoria = request.form.get("categoria", "").strip()
-    destino = url_for("inicio", mes=mes, anio=anio, _anchor="presupuestos")
-
-    if not periodo_valido or not categoria:
-        flash("No se pudo eliminar el presupuesto.", "error")
-        return redirect(destino)
-
-    conexion = None
-    cursor = None
-    try:
-        conexion = conectar()
-        cursor = conexion.cursor()
-        cursor.execute(
-            """
-            DELETE FROM presupuestos
-            WHERE usuario_id = %s AND categoria = %s AND anio = %s AND mes = %s
-            """,
-            (usuario["id"], categoria, anio, mes),
-        )
-        conexion.commit()
-        flash("Presupuesto eliminado correctamente.", "success")
-    except Exception:
-        flash("No se pudo eliminar el presupuesto. Intenta nuevamente.", "error")
-    finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
-
-    return redirect(destino)
 
 
 @app.route("/ahorro/objetivo", methods=["POST"])
@@ -1310,11 +1132,8 @@ def exportar_gastos_csv():
 def exportar_resumen_csv():
     usuario = obtener_usuario_actual()
     mes, anio, _ = _parsear_mes_anio(request.args.get("mes"), request.args.get("anio"))
-    categorias = _categorias_usuario(usuario["id"])
-
     try:
         resumen = obtener_resumen_mensual(usuario["id"], anio, mes)
-        presupuestos = obtener_presupuestos(usuario["id"], anio, mes, categorias)
     except Exception:
         flash("No se pudo exportar el resumen. Intenta nuevamente.", "error")
         return redirect(url_for("inicio", mes=mes, anio=anio, _anchor="resumen-mensual"))
@@ -1330,17 +1149,7 @@ def exportar_resumen_csv():
     escritor.writerow(["Cantidad de gastos", resumen["cantidad"]])
     escritor.writerow(["% necesarios", resumen["porcentaje_necesarios"]])
     escritor.writerow(["% innecesarios", resumen["porcentaje_innecesarios"]])
-    escritor.writerow([])
-    escritor.writerow(["Categoría", "Límite", "Gastado", "Restante", "% usado", "Estado"])
-    for item in presupuestos["items"]:
-        escritor.writerow([
-            item["categoria"],
-            f"{item['limite']:.2f}",
-            f"{item['gastado']:.2f}",
-            f"{item['restante']:.2f}",
-            item["porcentaje"],
-            item["estado"],
-        ])
+
 
     respuesta = Response("\ufeff" + salida.getvalue(), mimetype="text/csv; charset=utf-8")
     respuesta.headers["Content-Disposition"] = (
@@ -1359,12 +1168,10 @@ def exportar_gastos():
     mes, anio, _ = _parsear_mes_anio(request.args.get("mes"), request.args.get("anio"))
 
     try:
-        categorias = _categorias_usuario(usuario["id"])
         gastos = obtener_gastos_exportacion(
             usuario["id"], anio, mes, categoria=categoria_filtro, busqueda=busqueda, tipo_gasto=tipo_filtro
         )
         resumen = obtener_resumen_mensual(usuario["id"], anio, mes)
-        presupuestos = obtener_presupuestos(usuario["id"], anio, mes, categorias)
     except Exception:
         flash("No se pudo exportar el archivo. Intenta nuevamente.", "error")
         return redirect(url_for("inicio", mes=mes, anio=anio, categoria=categoria_filtro or ""))
@@ -1410,46 +1217,6 @@ def exportar_gastos():
     ws_resumen.append(["% necesarios", float(resumen["porcentaje_necesarios"]) / 100])
     ws_resumen.append(["% innecesarios", float(resumen["porcentaje_innecesarios"]) / 100])
     ws_resumen.append(["Registros exportados", len(gastos)])
-    ws_resumen.append([])
-    ws_resumen.append(["Presupuesto total", float(presupuestos["total_limite"])])
-    ws_resumen.append(["Gasto presupuestado", float(presupuestos["total_gastado"])])
-    ws_resumen.append(["% presupuesto usado", presupuestos["porcentaje_total"] / 100])
-    for cell in ws_resumen[1]:
-        cell.font = Font(bold=True, color="1F6F5C")
-    for cell in ws_resumen[5]:
-        cell.fill = PatternFill("solid", fgColor="1F6F5C")
-        cell.font = Font(color="FFFFFF", bold=True)
-    ws_resumen.freeze_panes = "A6"
-    ws_resumen.column_dimensions["A"].width = 24
-    ws_resumen.column_dimensions["B"].width = 20
-    for fila in range(6, 9):
-        ws_resumen[f"B{fila}"].number_format = '$ #,##0.00'
-    ws_resumen["B12"].number_format = '0.0%'
-    ws_resumen["B13"].number_format = '0.0%'
-    ws_resumen["B16"].number_format = '$ #,##0.00'
-    ws_resumen["B17"].number_format = '$ #,##0.00'
-    ws_resumen["B18"].number_format = '0.0%'
-    ws_resumen.append([])
-    ws_resumen.append(["Categoría", "Límite", "Gastado", "Restante", "% usado", "Estado"])
-    for cell in ws_resumen[ws_resumen.max_row]:
-        cell.fill = PatternFill("solid", fgColor="1F6F5C")
-        cell.font = Font(color="FFFFFF", bold=True)
-    for item in presupuestos["items"]:
-        ws_resumen.append([
-            item["categoria"],
-            item["limite"],
-            item["gastado"],
-            item["restante"],
-            item["porcentaje"] / 100,
-            item["estado"],
-        ])
-        fila = ws_resumen.max_row
-        ws_resumen[f"B{fila}"].number_format = '$ #,##0.00'
-        ws_resumen[f"C{fila}"].number_format = '$ #,##0.00'
-        ws_resumen[f"D{fila}"].number_format = '$ #,##0.00'
-        ws_resumen[f"E{fila}"].number_format = '0.0%'
-    for col, width in {"C": 16, "D": 16, "E": 12, "F": 14}.items():
-        ws_resumen.column_dimensions[col].width = width
 
     output = BytesIO()
     wb.save(output)
