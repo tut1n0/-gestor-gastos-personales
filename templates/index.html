@@ -233,10 +233,25 @@
             <span class="count-pill">{{ presupuestos["items"]|length }} configurado{% if presupuestos["items"]|length != 1 %}s{% endif %}</span>
         </div>
 
-        {% if not presupuestos.disponible %}
+            {% if not presupuestos.disponible %}
         <div class="monthly-notice">
             <span class="monthly-notice-dot" aria-hidden="true"></span>
             <p>Para usar presupuestos ejecuta la migración <strong>db/migrations/003_presupuestos.sql</strong> en tu base de datos.</p>
+        </div>
+        {% endif %}
+        {% set ns = namespace(alertas=0, excedidos=0) %}
+        {% for item in presupuestos["items"] %}
+            {% if item.estado == 'alerta' %}{% set ns.alertas = ns.alertas + 1 %}{% endif %}
+            {% if item.estado == 'excedido' %}{% set ns.excedidos = ns.excedidos + 1 %}{% endif %}
+        {% endfor %}
+        {% if ns.excedidos > 0 or ns.alertas > 0 %}
+        <div class="monthly-notice budget-alert-notice {% if ns.excedidos > 0 %}is-danger{% else %}is-warn{% endif %}">
+            <span class="monthly-notice-dot" aria-hidden="true"></span>
+            <p>
+                {% if ns.excedidos > 0 %}<strong>{{ ns.excedidos }} categoría{% if ns.excedidos != 1 %}s{% endif %} excedida{% if ns.excedidos != 1 %}s{% endif %}</strong>.{% endif %}
+                {% if ns.alertas > 0 %}<strong>{{ ns.alertas }} categoría{% if ns.alertas != 1 %}s{% endif %} en alerta</strong> (80% o más).{% endif %}
+                Revisa tus límites para mantener el control.
+            </p>
         </div>
         {% endif %}
 
@@ -377,12 +392,16 @@
         </div>
     </section>
 
-    {% if not resumen_mensual.tiene_datos %}
+        {% if not resumen_mensual.tiene_datos %}
     <div class="monthly-empty">
         <p class="empty-title">No hay gastos registrados en {{ resumen_mensual.mes_nombre }} {{ resumen_mensual.anio }}</p>
-        <p class="empty-text">Selecciona otro mes o registra un gasto con fecha en este período para ver el análisis.</p>
+        <p class="empty-text">Empieza con estos pasos: <strong>1)</strong> registra un gasto, <strong>2)</strong> define un presupuesto por categoría y <strong>3)</strong> crea tu meta de ahorro.</p>
     </div>
     {% else %}
+    <div class="guide-card">
+        <p class="guide-title">Cómo leer este panel</p>
+        <p class="guide-text">El <strong>total del mes</strong> suma los gastos con fecha en el período. La <strong>variación</strong> compara contra {{ resumen_mensual.mes_anterior_nombre }}. Los presupuestos avisan en 80% (alerta) y al pasar el 100% (excedido).</p>
+    </div>
     <div class="monthly-charts">
         <div class="chart-card">
             <div class="chart-card-header">
@@ -444,6 +463,32 @@
             </div>
         </div>
 
+                <div class="chart-card">
+            <div class="chart-card-header">
+                <h3>Top categorías del mes</h3>
+                <p>Dónde se concentra tu gasto en {{ resumen_mensual.mes_nombre }}.</p>
+            </div>
+            {% if resumen_mensual.top_categorias %}
+            <div class="top-categories">
+                {% for item in resumen_mensual.top_categorias %}
+                <div class="top-cat-row">
+                    <div class="compare-row-head">
+                        <span>{{ item.categoria }}</span>
+                        <span class="compare-pct">$ {{ item.total_mostrar }} · {{ item.porcentaje }}%</span>
+                    </div>
+                    <div class="compare-track" aria-hidden="true">
+                        <div class="compare-fill compare-fill-cat" style="width: {{ item.porcentaje }}%;"></div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="budget-empty">Sin categorías para mostrar en este período.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="monthly-charts monthly-charts-single">
         <div class="chart-card">
             <div class="chart-card-header">
                 <h3>Evolución de los últimos 6 meses</h3>
@@ -549,7 +594,7 @@
                             <label class="filter-label" for="buscar-gasto">Buscar</label>
                             <input class="field-input filter-search" type="search" id="buscar-gasto" name="q" value="{{ busqueda }}" placeholder="Nombre o categoría" maxlength="100">
                         </div>
-                        <div class="filter-field">
+                                                <div class="filter-field">
                             <label class="filter-label" for="filtro-categoria">Categoría</label>
                             <select class="field-input filter-select" id="filtro-categoria" name="categoria">
                                 <option value="">Todas las categorías</option>
@@ -559,6 +604,14 @@
                             </select>
                         </div>
                         <div class="filter-field">
+                            <label class="filter-label" for="filtro-tipo">Tipo</label>
+                            <select class="field-input filter-select" id="filtro-tipo" name="tipo">
+                                <option value="">Todos los tipos</option>
+                                <option value="necesario" {% if tipo_filtro == 'necesario' %}selected{% endif %}>Necesario</option>
+                                <option value="innecesario" {% if tipo_filtro == 'innecesario' %}selected{% endif %}>Innecesario</option>
+                            </select>
+                        </div>
+<div class="filter-field">
                             <label class="filter-label" for="orden-gastos">Ordenar</label>
                             <select class="field-input filter-order" id="orden-gastos" name="orden">
                                 <option value="fecha_desc" {% if orden == 'fecha_desc' %}selected{% endif %}>Fecha: reciente</option>
@@ -571,7 +624,7 @@
                         <input type="hidden" name="mes" value="{{ resumen_mensual.mes }}">
                         <input type="hidden" name="anio" value="{{ resumen_mensual.anio }}">
                         <button type="submit" class="btn-secondary btn-small">Aplicar</button>
-                        {% if busqueda or categoria_filtro or orden != 'fecha_desc' %}
+                        {% if busqueda or categoria_filtro or tipo_filtro or orden != 'fecha_desc' %}
                         <a class="btn-ghost btn-small" href="{{ url_for('inicio', mes=resumen_mensual.mes, anio=resumen_mensual.anio) }}#gastos">Limpiar</a>
                         {% endif %}
                     </div>
@@ -579,14 +632,14 @@
                 <div class="toolbar-actions">
                     <p class="export-hint">Los archivos incluyen el mes seleccionado{% if categoria_filtro %}, la categoría activa{% endif %}{% if busqueda %} y tu búsqueda{% endif %}.</p>
                     <div class="export-buttons">
-                        <a class="btn-export" href="{{ url_for('exportar_gastos', mes=resumen_mensual.mes, anio=resumen_mensual.anio, categoria=categoria_filtro, q=busqueda, orden=orden) }}">
+                        <a class="btn-export" href="{{ url_for('exportar_gastos', mes=resumen_mensual.mes, anio=resumen_mensual.anio, categoria=categoria_filtro, q=busqueda, tipo=tipo_filtro, orden=orden) }}">
                             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/>
                                 <path d="M14 2v5h5M9 13l3 3 3-3M12 10v6"/>
                             </svg>
                             <span>Excel</span>
                         </a>
-                        <a class="btn-export btn-export-muted" href="{{ url_for('exportar_gastos_csv', mes=resumen_mensual.mes, anio=resumen_mensual.anio, categoria=categoria_filtro, q=busqueda) }}">
+                        <a class="btn-export btn-export-muted" href="{{ url_for('exportar_gastos_csv', mes=resumen_mensual.mes, anio=resumen_mensual.anio, categoria=categoria_filtro, q=busqueda, tipo=tipo_filtro) }}">
                             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/>
                                 <path d="M14 2v5h5M8 13h8M8 17h8"/>
@@ -652,13 +705,13 @@
         {% if total_paginas > 1 %}
         <nav class="pagination" aria-label="Paginación de gastos">
             {% if pagina > 1 %}
-            <a class="btn-secondary btn-small" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=pagina - 1) }}#gastos">Anterior</a>
+            <a class="btn-secondary btn-small" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, tipo=tipo_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=pagina - 1) }}#gastos">Anterior</a>
             {% endif %}
             {% for numero in range(1, total_paginas + 1) %}
-            <a class="page-link {% if numero == pagina %}is-current{% endif %}" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=numero) }}#gastos">{{ numero }}</a>
+            <a class="page-link {% if numero == pagina %}is-current{% endif %}" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, tipo=tipo_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=numero) }}#gastos">{{ numero }}</a>
             {% endfor %}
             {% if pagina < total_paginas %}
-            <a class="btn-secondary btn-small" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=pagina + 1) }}#gastos">Siguiente</a>
+            <a class="btn-secondary btn-small" href="{{ url_for('inicio', q=busqueda, categoria=categoria_filtro, tipo=tipo_filtro, orden=orden, mes=resumen_mensual.mes, anio=resumen_mensual.anio, pagina=pagina + 1) }}#gastos">Siguiente</a>
             {% endif %}
         </nav>
         {% endif %}

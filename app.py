@@ -175,7 +175,7 @@ def _normalizar_gasto(gasto):
     return gasto
 
 
-def obtener_gastos_exportacion(usuario_id, anio, mes, categoria=None, busqueda=None):
+def obtener_gastos_exportacion(usuario_id, anio, mes, categoria=None, busqueda=None, tipo_gasto=None):
     conexion = None
     cursor = None
     try:
@@ -188,6 +188,9 @@ def obtener_gastos_exportacion(usuario_id, anio, mes, categoria=None, busqueda=N
         if categoria:
             where.append("categoria = %s")
             params.append(categoria)
+        if tipo_gasto in TIPOS_GASTO:
+            where.append("tipo_gasto = %s")
+            params.append(tipo_gasto)
         if busqueda:
             where.append("(LOWER(nombre) LIKE %s OR LOWER(categoria) LIKE %s)")
             patron = f"%{busqueda.lower()}%"
@@ -250,6 +253,7 @@ def obtener_gastos_usuario(
     usuario_id,
     categoria=None,
     busqueda=None,
+    tipo_gasto=None,
     orden="fecha_desc",
     pagina=1,
     por_pagina=15,
@@ -286,6 +290,9 @@ def obtener_gastos_usuario(
         if categoria:
             where.append("categoria = %s")
             params.append(categoria)
+        if tipo_gasto in TIPOS_GASTO:
+            where.append("tipo_gasto = %s")
+            params.append(tipo_gasto)
         if busqueda:
             where.append("(LOWER(nombre) LIKE %s OR LOWER(categoria) LIKE %s)")
             patron = f"%{busqueda.lower()}%"
@@ -387,6 +394,31 @@ def obtener_resumen_mensual(usuario_id, anio, mes):
         )
         sin_fecha = int(cursor.fetchone()["cantidad"] or 0)
 
+        cursor.execute(
+            """
+            SELECT categoria, COALESCE(SUM(importe), 0) AS total
+            FROM gastos
+            WHERE usuario_id = %s
+              AND fecha >= %s
+              AND fecha < %s
+            GROUP BY categoria
+            ORDER BY total DESC
+            LIMIT 5
+            """,
+            (usuario_id, primer_dia, primer_dia_siguiente),
+        )
+        top_categorias = []
+        for fila_cat in cursor.fetchall():
+            total_cat = float(fila_cat.get("total") or 0)
+            top_categorias.append(
+                {
+                    "categoria": fila_cat.get("categoria") or "Sin categoría",
+                    "total": total_cat,
+                    "total_mostrar": _formatear_monto(total_cat),
+                    "porcentaje": round((total_cat / total) * 100, 1) if total > 0 else 0.0,
+                }
+            )
+
         meses_evolucion = []
         for offset in range(5, -1, -1):
             m = mes - offset
@@ -466,6 +498,7 @@ def obtener_resumen_mensual(usuario_id, anio, mes):
             "porcentaje_necesarios": porcentaje_necesarios,
             "porcentaje_innecesarios": porcentaje_innecesarios,
             "sin_fecha": sin_fecha,
+            "top_categorias": top_categorias,
             "evolucion": evolucion,
             "tiene_datos": cantidad > 0,
         }
@@ -803,6 +836,7 @@ def inicio():
     usuario = obtener_usuario_actual()
     categoria_filtro = request.args.get("categoria", "").strip()
     busqueda = request.args.get("q", "").strip()[:100]
+    tipo_filtro = _parsear_tipo_gasto(request.args.get("tipo")) or ""
     orden = request.args.get("orden", "fecha_desc")
     pagina = _parsear_entero_positivo(request.args.get("pagina"), 1, 10000)
     mes, anio, periodo_valido = _parsear_mes_anio(
@@ -816,6 +850,7 @@ def inicio():
             usuario["id"],
             categoria=categoria_filtro or None,
             busqueda=busqueda or None,
+            tipo_gasto=tipo_filtro or None,
             orden=orden,
             pagina=pagina,
         )
@@ -851,6 +886,7 @@ def inicio():
             usuario=usuario,
             categoria_filtro=categoria_filtro,
             busqueda=busqueda,
+            tipo_filtro=tipo_filtro,
             orden=orden,
             presupuestos=presupuestos,
             ahorro=ahorro,
@@ -875,6 +911,7 @@ def inicio():
             pagina=1,
             categoria_filtro=categoria_filtro,
             busqueda=busqueda,
+            tipo_filtro=tipo_filtro,
             orden=orden,
             presupuestos=obtener_presupuestos(usuario["id"], anio, mes, []),
             ahorro=obtener_ahorro(usuario["id"], anio, mes),
@@ -893,6 +930,7 @@ def inicio():
                 "porcentaje_necesarios": 0,
                 "porcentaje_innecesarios": 0,
                 "sin_fecha": 0,
+                "top_categorias": [],
                 "evolucion": [],
                 "tiene_datos": False,
                 "total_anterior": 0,
@@ -1231,11 +1269,12 @@ def exportar_gastos_csv():
     usuario = obtener_usuario_actual()
     categoria_filtro = request.args.get("categoria", "").strip() or None
     busqueda = request.args.get("q", "").strip()[:100] or None
+    tipo_filtro = _parsear_tipo_gasto(request.args.get("tipo")) or None
     mes, anio, _ = _parsear_mes_anio(request.args.get("mes"), request.args.get("anio"))
 
     try:
         gastos = obtener_gastos_exportacion(
-            usuario["id"], anio, mes, categoria=categoria_filtro, busqueda=busqueda
+            usuario["id"], anio, mes, categoria=categoria_filtro, busqueda=busqueda, tipo_gasto=tipo_filtro
         )
     except Exception:
         flash("No se pudo exportar el archivo. Intenta nuevamente.", "error")
@@ -1316,12 +1355,13 @@ def exportar_gastos():
     usuario = obtener_usuario_actual()
     categoria_filtro = request.args.get("categoria", "").strip() or None
     busqueda = request.args.get("q", "").strip()[:100] or None
+    tipo_filtro = _parsear_tipo_gasto(request.args.get("tipo")) or None
     mes, anio, _ = _parsear_mes_anio(request.args.get("mes"), request.args.get("anio"))
 
     try:
         categorias = _categorias_usuario(usuario["id"])
         gastos = obtener_gastos_exportacion(
-            usuario["id"], anio, mes, categoria=categoria_filtro, busqueda=busqueda
+            usuario["id"], anio, mes, categoria=categoria_filtro, busqueda=busqueda, tipo_gasto=tipo_filtro
         )
         resumen = obtener_resumen_mensual(usuario["id"], anio, mes)
         presupuestos = obtener_presupuestos(usuario["id"], anio, mes, categorias)
