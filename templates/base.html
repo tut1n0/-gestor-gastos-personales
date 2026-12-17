@@ -8,6 +8,17 @@
     <title>{% block title %}Gestor de Gastos{% endblock %}</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231f6f5c'/%3E%3Cpath d='M38 18c-3-3-7-4-11-4-6 0-10 3-10 8 0 11 22 5 22 17 0 5-5 8-12 8-5 0-9-1-12-4' fill='none' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M32 10v44' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script>
+        (function () {
+            var stored = null;
+            try { stored = localStorage.getItem('theme'); } catch (e) {}
+            var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            var theme = (stored === 'dark' || stored === 'light') ? stored : (prefersDark ? 'dark' : 'light');
+            document.documentElement.setAttribute('data-theme', theme);
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', theme === 'dark' ? '#101923' : '#1c2f42');
+        })();
+    </script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
     <div class="app {% block app_class %}{% endblock %}">
@@ -31,8 +42,14 @@
 
             {% block content %}{% endblock %}
 
-            <footer class="page-footer">
+                        <footer class="page-footer">
                 <p>Gestor de Gastos Personales · Tus datos, bajo tu control</p>
+                <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">
+                    <span class="theme-toggle-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+                    </span>
+                    <span data-theme-label>Modo nocturno</span>
+                </button>
             </footer>
         </main>
     </div>
@@ -122,6 +139,26 @@
                     flash.addEventListener('transitionend', function () { flash.remove(); }, { once: true });
                     setTimeout(function () { if (flash.isConnected) flash.remove(); }, 300);
                 }, 3000);
+            });
+
+            function applyTheme(theme) {
+                document.documentElement.setAttribute('data-theme', theme);
+                try { localStorage.setItem('theme', theme); } catch (e) {}
+                var meta = document.querySelector('meta[name="theme-color"]');
+                if (meta) meta.setAttribute('content', theme === 'dark' ? '#101923' : '#1c2f42');
+                document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+                    var dark = theme === 'dark';
+                    btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                    var label = btn.querySelector('[data-theme-label]');
+                    if (label) label.textContent = dark ? 'Modo claro' : 'Modo nocturno';
+                });
+            }
+            applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
+            document.addEventListener('click', function (event) {
+                var toggle = event.target.closest('[data-theme-toggle]');
+                if (!toggle) return;
+                var current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+                applyTheme(current === 'dark' ? 'light' : 'dark');
             });
         })();
     </script>
