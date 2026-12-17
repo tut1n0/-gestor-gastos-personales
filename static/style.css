@@ -882,6 +882,18 @@ button, input {
     font-size: 14px;
     font-weight: 500;
     border: 1px solid transparent;
+    transition: opacity 220ms ease, transform 220ms ease, max-height 220ms ease, margin 220ms ease, padding 220ms ease;
+    max-height: 120px;
+}
+.flash.is-hiding {
+    opacity: 0;
+    transform: translateY(-6px);
+    max-height: 0;
+    margin: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-width: 0;
+    overflow: hidden;
 }
 .flash-success {
     background: #ecf8f3;

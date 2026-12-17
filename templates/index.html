@@ -313,7 +313,7 @@
                     <label class="field-label" for="objetivo-ahorro">Monto a ahorrar</label>
                     <div class="input-affix">
                         <span class="input-prefix" aria-hidden="true">$</span>
-                        <input class="field-input field-input-affixed" type="number" id="objetivo-ahorro" name="objetivo" placeholder="0.00" min="0.01" step="0.01" value="{{ ahorro.objetivo if ahorro.tiene_meta else '' }}" required>
+                        <input class="field-input field-input-affixed" type="number" id="objetivo-ahorro" name="objetivo" placeholder="0.00" min="0.01" step="0.01" value="" required>
                     </div>
                 </div>
                 <button type="submit" class="btn-primary btn-small">{{ 'Actualizar meta' if ahorro.tiene_meta else 'Guardar meta' }}</button>

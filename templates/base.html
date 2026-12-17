@@ -115,6 +115,14 @@
                     if (input.disabled) input.value = '';
                 });
             });
+
+            document.querySelectorAll('.flash').forEach(function (flash) {
+                setTimeout(function () {
+                    flash.classList.add('is-hiding');
+                    flash.addEventListener('transitionend', function () { flash.remove(); }, { once: true });
+                    setTimeout(function () { if (flash.isConnected) flash.remove(); }, 300);
+                }, 3000);
+            });
         })();
     </script>
 </body>
