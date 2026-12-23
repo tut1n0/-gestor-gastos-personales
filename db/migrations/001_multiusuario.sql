@@ -19,6 +19,7 @@ BEGIN
         SELECT 1
         FROM pg_constraint
         WHERE conname = 'fk_gastos_usuario'
+          AND conrelid = 'gastos'::regclass
     ) THEN
         ALTER TABLE gastos
             ADD CONSTRAINT fk_gastos_usuario

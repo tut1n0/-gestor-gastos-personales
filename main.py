@@ -1,4 +1,45 @@
+from decimal import Decimal, InvalidOperation
+from datetime import date
+
 from conexion import conectar
+
+
+def _pedir_importe():
+    while True:
+        try:
+            importe = Decimal(input("Ingrese el importe: ").strip())
+            if importe.is_finite() and importe > 0:
+                return importe.quantize(Decimal("0.01"))
+            print("El importe debe ser mayor que cero.")
+        except (InvalidOperation, ValueError):
+            print("Debe ingresar un numero valido.")
+
+
+def _pedir_texto(mensaje):
+    while True:
+        valor = input(mensaje).strip()
+        if valor:
+            return valor
+        print("Debe ingresar un valor valido.")
+
+
+def _pedir_tipo_gasto():
+    while True:
+        tipo = input("Tipo de gasto (necesario/innecesario): ").strip().lower()
+        if tipo in ("necesario", "innecesario"):
+            return tipo
+        print("Ingrese 'necesario' o 'innecesario'.")
+
+
+def _pedir_fecha():
+    while True:
+        valor = input("Fecha (YYYY-MM-DD, vacio para hoy): ").strip()
+        if not valor:
+            return date.today()
+        try:
+            return date.fromisoformat(valor)
+        except ValueError:
+            print("Debe ingresar una fecha valida en formato YYYY-MM-DD.")
 
 
 def mostrar_gastos():
@@ -10,7 +51,7 @@ def mostrar_gastos():
         conexion = conectar()
         cursor = conexion.cursor()
 
-        cursor.execute("SELECT * FROM gastos")
+        cursor.execute("SELECT id, nombre, importe, categoria FROM gastos ORDER BY id")
         resultados = cursor.fetchall()
 
         if len(resultados) == 0:
@@ -35,7 +76,6 @@ def mostrar_gastos():
             conexion.close()
 
     return len(resultados)
-
 
 
 def calcular_total():
@@ -87,7 +127,7 @@ def eliminar_gasto():
             print("El ID debe ser mayor que cero.")
         except ValueError:
             print("Debe ingresar un numero valido.")
-    
+
     conexion = None
     cursor = None
 
@@ -127,8 +167,8 @@ def editar_gasto():
         print("No hay gastos registrados.")
         return
 
-    while True: 
-        try: 
+    while True:
+        try:
             id_buscado = int(input("Ingrese el ID del gasto que desea editar: "))
 
             if id_buscado > 0:
@@ -149,24 +189,10 @@ def editar_gasto():
         if gasto is None:
             print("No existe un gasto con ese ID.")
             return
-        while True:
-            nombre = input("Ingrese el nuevo nombre: ").strip()
-            if nombre:
-                break
-            print("Debe ingresar un nombre valido.")
-        while True:
-            try:
-                importe = int(input("Ingrese el nuevo importe: "))
-                if importe > 0:
-                    break
-                print("El importe debe ser mayor que cero.")
-            except ValueError:
-                print("Debe ingresar un numero valido.")
-        while True:
-            categoria = input("Ingrese la nueva categoria: ").strip().lower()
-            if categoria:
-                break  
-            print("Debe ingresar una categoria valida.")
+
+        nombre = _pedir_texto("Ingrese el nuevo nombre: ")
+        importe = _pedir_importe()
+        categoria = _pedir_texto("Ingrese la nueva categoria: ")
 
         consulta = """
             UPDATE gastos
@@ -190,15 +216,16 @@ def editar_gasto():
     finally:
         if cursor is not None:
             cursor.close()
+
         if conexion is not None:
             conexion.close()
-    
+
 
 def consultar_categoria():
     conexion = None
     cursor = None
 
-    categoria_buscada = input("Ingrese la categoria: ").strip().lower()
+    categoria_buscada = input("Ingrese la categoria: ").strip()
 
     try:
         conexion = conectar()
@@ -235,26 +262,11 @@ def consultar_categoria():
 
 
 def registrar_gasto():
-    while True:
-        nombre = input("Ingrese el nombre del gasto: ").strip()
-        if nombre:
-            break
-        print("Debe ingresar un nombre valido.")
-
-    while True:
-        try:
-            importe = int(input("Ingrese el importe: "))
-            if importe > 0:
-                break
-            print("El importe debe ser mayor que cero.")
-        except ValueError:
-            print("Debe ingresar un numero valido.")
-
-    while True:
-        categoria = input("Ingrese la categoria: ").strip().lower()
-        if categoria:
-            break
-        print("Debe ingresar una categoria valida.")
+    nombre = _pedir_texto("Ingrese el nombre del gasto: ")
+    importe = _pedir_importe()
+    categoria = _pedir_texto("Ingrese la categoria: ")
+    tipo_gasto = _pedir_tipo_gasto()
+    fecha = _pedir_fecha()
 
     conexion = None
     cursor = None
@@ -264,16 +276,17 @@ def registrar_gasto():
         cursor = conexion.cursor()
 
         consulta = """
-        INSERT INTO gastos (nombre, importe, categoria)
-        VALUES (%s, %s, %s)
+        INSERT INTO gastos (nombre, importe, categoria, tipo_gasto, fecha)
+        VALUES (%s, %s, %s, %s, %s)
         """
 
-        datos = (nombre, importe, categoria)
+        datos = (nombre, importe, categoria, tipo_gasto, fecha)
 
         cursor.execute(consulta, datos)
         conexion.commit()
 
         print("Gasto registrado correctamente.")
+        print("Nota: los gastos de la CLI quedan sin usuario_id y no se muestran en la web hasta asignarlos.")
 
     except Exception as error:
         print("Ocurrio un error:", error)
@@ -284,40 +297,43 @@ def registrar_gasto():
 
         if conexion is not None:
             conexion.close()
- 
 
 
-while True:
-    print("================================")
-    print("    GESTOR DE GASTOS PERSONALES")
-    print("================================")
-    print("1. Registrar gasto")
-    print("2. Mostrar gastos")
-    print("3. Calcular total gastado")
-    print("4. Consultar por categoria")
-    print("5. Eliminar gasto")
-    print("6. Editar gasto")
-    print("7. Salir")
+def main():
+    while True:
+        print("================================")
+        print("    GESTOR DE GASTOS PERSONALES")
+        print("================================")
+        print("1. Registrar gasto")
+        print("2. Mostrar gastos")
+        print("3. Calcular total gastado")
+        print("4. Consultar por categoria")
+        print("5. Eliminar gasto")
+        print("6. Editar gasto")
+        print("7. Salir")
 
-    opcion = input("Seleccione una opcion: ").strip()
+        opcion = input("Seleccione una opcion: ").strip()
 
-    if opcion == "1":
-        registrar_gasto()
-    elif opcion == "2":
-        mostrar_gastos()
-    elif opcion == "3":
-        total = calcular_total()
-        if total is not None:
-            print("El total gastado es: $", total)
-    elif opcion == "4":
-        consultar_categoria()
-    elif opcion == "5":
-        eliminar_gasto()
-    elif opcion == "6":
-        editar_gasto()
-    elif opcion == "7":
-        print("Gracias por utilizar el programa.")
-        break
-    else:
-        print("Opcion no valida.")
+        if opcion == "1":
+            registrar_gasto()
+        elif opcion == "2":
+            mostrar_gastos()
+        elif opcion == "3":
+            total = calcular_total()
+            if total is not None:
+                print("El total gastado es: $", total)
+        elif opcion == "4":
+            consultar_categoria()
+        elif opcion == "5":
+            eliminar_gasto()
+        elif opcion == "6":
+            editar_gasto()
+        elif opcion == "7":
+            print("Gracias por utilizar el programa.")
+            break
+        else:
+            print("Opcion no valida.")
 
+
+if __name__ == "__main__":
+    main()

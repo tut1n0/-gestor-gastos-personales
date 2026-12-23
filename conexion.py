@@ -7,6 +7,8 @@ import pg8000.dbapi
 
 load_dotenv()
 
+TIMEOUT_CONEXION = 10
+
 
 class _DictCursor:
     def __init__(self, cursor):
@@ -59,12 +61,6 @@ def _ssl_context_from_mode(sslmode):
     mode = (sslmode or "require").lower()
     if mode == "disable":
         return None
-    if mode in ("require", "prefer", "allow"):
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        return context
-    # verify-ca / verify-full
     return ssl.create_default_context()
 
 
@@ -79,6 +75,7 @@ def _connect_from_url(database_url):
         port=parsed.port or 5432,
         database=(parsed.path or "/postgres").lstrip("/") or "postgres",
         ssl_context=_ssl_context_from_mode(sslmode),
+        timeout=TIMEOUT_CONEXION,
     )
 
 
@@ -101,5 +98,22 @@ def conectar():
         password=password,
         database=dbname,
         ssl_context=_ssl_context_from_mode(sslmode),
+        timeout=TIMEOUT_CONEXION,
     )
     return _DictConnection(conn)
+
+
+def obtener_conexion():
+    from flask import g
+
+    if "db_conexion" not in g:
+        g.db_conexion = conectar()
+    return g.db_conexion
+
+
+def cerrar_conexion(_error=None):
+    from flask import g
+
+    conexion = g.pop("db_conexion", None)
+    if conexion is not None:
+        conexion.close()

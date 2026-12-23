@@ -26,6 +26,7 @@
         </div>
 
         <form class="expense-form auth-form" method="POST" action="{{ url_for('login') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="field">
                 <label class="field-label" for="email">Correo electrónico</label>
                 <input class="field-input" type="email" id="email" name="email" value="{{ email or '' }}" placeholder="tu@correo.com" required autocomplete="email">

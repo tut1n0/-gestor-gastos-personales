@@ -26,6 +26,7 @@
         </div>
 
         <form class="expense-form auth-form" method="POST" action="{{ url_for('registro') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="field">
                 <label class="field-label" for="nombre">Nombre</label>
                 <input class="field-input" type="text" id="nombre" name="nombre" value="{{ nombre or '' }}" placeholder="Tu nombre" required maxlength="100" autocomplete="name">

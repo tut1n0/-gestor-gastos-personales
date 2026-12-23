@@ -11,6 +11,7 @@ BEGIN
         SELECT 1
         FROM pg_constraint
         WHERE conname = 'ck_gastos_tipo_gasto'
+          AND conrelid = 'gastos'::regclass
     ) THEN
         ALTER TABLE gastos
             ADD CONSTRAINT ck_gastos_tipo_gasto

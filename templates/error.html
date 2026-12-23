@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ codigo }} | Gestor de Gastos{% endblock %}
+
+{% block content %}
+<section class="auth-layout">
+    <div class="auth-card panel">
+        <div class="panel-header">
+            <p class="panel-eyebrow">Error {{ codigo }}</p>
+            <h2>{{ titulo }}</h2>
+            <p class="panel-subtitle">{{ mensaje }}</p>
+        </div>
+        <p class="auth-switch">
+            <a class="text-link" href="{{ url_for('inicio') if session.get('usuario_id') else url_for('login') }}">Volver al inicio</a>
+        </p>
+    </div>
+</section>
+{% endblock %}

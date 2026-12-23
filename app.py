@@ -1,7 +1,11 @@
 import csv
 import os
 import re
+import secrets
+import threading
+import time
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
 from io import BytesIO, StringIO
 
@@ -9,6 +13,7 @@ from dotenv import load_dotenv
 from flask import (
     Flask,
     Response,
+    abort,
     flash,
     redirect,
     render_template,
@@ -19,9 +24,10 @@ from flask import (
 )
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
+from pg8000.dbapi import DatabaseError, IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from conexion import conectar
+from conexion import cerrar_conexion, obtener_conexion
 
 load_dotenv()
 
@@ -34,10 +40,18 @@ if not app.config["SECRET_KEY"]:
     )
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["SESSION_COOKIE_SECURE"] = os.getenv("SESSION_COOKIE_SECURE", "0") == "1"
+app.config["SESSION_COOKIE_SECURE"] = os.getenv("SESSION_COOKIE_SECURE", "1") == "1"
+app.teardown_appcontext(cerrar_conexion)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TIPOS_GASTO = {"necesario", "innecesario"}
+MAX_IMPORTE = Decimal("9999999999.99")
+MAX_NOMBRE = 100
+MAX_CATEGORIA = 50
+MAX_EMAIL = 150
+MAX_PASSWORD = 256
+MAX_INTENTOS_LOGIN = 8
+VENTANA_LOGIN_SEGUNDOS = 300
 MESES = {
     1: "Enero",
     2: "Febrero",
@@ -52,6 +66,69 @@ MESES = {
     11: "Noviembre",
     12: "Diciembre",
 }
+
+_intentos_login = {}
+_bloqueo_intentos = threading.Lock()
+
+
+def _a_decimal(valor):
+    try:
+        numero = Decimal(valor if valor is not None else 0)
+    except (InvalidOperation, TypeError, ValueError):
+        return Decimal(0)
+    return numero if numero.is_finite() else Decimal(0)
+
+
+def _codigo_error_db(error):
+    for arg in getattr(error, "args", ()):
+        if isinstance(arg, dict) and arg.get("C"):
+            return arg["C"]
+    return getattr(error, "pg_code", None)
+
+
+def _clave_intentos_login():
+    return (request.remote_addr or "", request.form.get("email", "").strip().lower())
+
+
+def _login_bloqueado(clave):
+    ahora = time.monotonic()
+    with _bloqueo_intentos:
+        intentos = [t for t in _intentos_login.get(clave, []) if ahora - t < VENTANA_LOGIN_SEGUNDOS]
+        if len(intentos) >= MAX_INTENTOS_LOGIN:
+            _intentos_login[clave] = intentos
+            return True
+        _intentos_login[clave] = intentos
+        if len(_intentos_login) > 1000:
+            for clave_antigua in list(_intentos_login):
+                if not _intentos_login[clave_antigua]:
+                    del _intentos_login[clave_antigua]
+        return False
+
+
+def _registrar_intento_fallido(clave):
+    ahora = time.monotonic()
+    with _bloqueo_intentos:
+        _intentos_login.setdefault(clave, []).append(ahora)
+
+
+def _limpiar_intentos_login(clave):
+    with _bloqueo_intentos:
+        _intentos_login.pop(clave, None)
+
+
+@app.before_request
+def _preparar_csrf():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_urlsafe(32)
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        token = request.form.get("csrf_token") or request.headers.get("X-CSRFToken", "")
+        if not secrets.compare_digest(token, session.get("csrf_token", "")):
+            abort(400, "Token CSRF inválido o ausente. Recarga la página e inténtalo de nuevo.")
+
+
+@app.context_processor
+def _inyectar_csrf():
+    return {"csrf_token": session.get("csrf_token", "")}
 
 
 def obtener_usuario_actual():
@@ -73,7 +150,8 @@ def login_required(vista):
 
 
 def _formatear_monto(valor):
-    return f"{float(valor or 0):,.0f}".replace(",", ".")
+    texto = f"{_a_decimal(valor):,.2f}"
+    return texto.replace(",", "_").replace(".", ",").replace("_", ".")
 
 
 def _parsear_importe(valor):
@@ -81,12 +159,26 @@ def _parsear_importe(valor):
     if not valor:
         return None
     try:
-        importe = float(valor)
-    except ValueError:
+        importe = Decimal(valor)
+    except InvalidOperation:
         return None
-    if importe < 0:
+    if not importe.is_finite() or importe < 0 or importe > MAX_IMPORTE:
         return None
-    return round(importe, 2)
+    return importe.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _parsear_monto_positivo(valor):
+    monto = _parsear_importe(valor)
+    if monto is None or monto <= 0:
+        return None
+    return monto
+
+
+def _parsear_texto(valor, maximo):
+    texto = (valor or "").strip()
+    if not texto or len(texto) > maximo:
+        return None
+    return texto
 
 
 def _parsear_tipo_gasto(valor):
@@ -97,17 +189,9 @@ def _parsear_tipo_gasto(valor):
 
 
 def _categoria_del_formulario():
-    categoria = request.form.get("categoria", "").strip()
-    if categoria == "__nueva__":
-        return request.form.get("categoria_nueva", "").strip()
-    return categoria
-
-
-def _parsear_limite(valor):
-    limite = _parsear_importe(valor)
-    if limite is None or limite <= 0:
-        return None
-    return limite
+    if request.form.get("categoria") == "__nueva__":
+        return _parsear_texto(request.form.get("categoria_nueva"), MAX_CATEGORIA)
+    return _parsear_texto(request.form.get("categoria"), MAX_CATEGORIA)
 
 
 def _parsear_fecha(valor):
@@ -149,6 +233,10 @@ def _mes_anterior(anio, mes):
     return anio, mes - 1
 
 
+def _primer_dia_siguiente(anio, mes):
+    return date(anio + 1, 1, 1) if mes == 12 else date(anio, mes + 1, 1)
+
+
 def _parsear_mes_anio(mes_raw, anio_raw):
     hoy = date.today()
     try:
@@ -170,21 +258,26 @@ def _normalizar_gasto(gasto):
     gasto["fecha"] = fecha_valor
     gasto["fecha_iso"] = fecha_valor.isoformat() if fecha_valor else ""
     gasto["fecha_mostrar"] = fecha_valor.strftime("%d/%m/%Y") if fecha_valor else "Sin fecha"
+    gasto["importe"] = _a_decimal(gasto.get("importe"))
+    gasto["importe_mostrar"] = _formatear_monto(gasto["importe"])
     tipo = (gasto.get("tipo_gasto") or "").strip().lower()
     gasto["tipo_gasto"] = tipo if tipo in TIPOS_GASTO else ""
     return gasto
 
 
-def obtener_gastos_exportacion(usuario_id, anio, mes, categoria=None, busqueda=None, tipo_gasto=None):
-    conexion = None
-    cursor = None
+def _celda_segura(valor):
+    texto = "" if valor is None else str(valor)
+    if texto and texto[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + texto
+    return texto
+
+
+def obtener_gastos_exportacion(usuario_id, anio, mes, categoria=None, busqueda=None, tipo_gasto=None, orden="fecha_desc"):
+    cursor = obtener_conexion().cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         primer_dia = date(anio, mes, 1)
-        primer_dia_siguiente = date(anio + 1, 1, 1) if mes == 12 else date(anio, mes + 1, 1)
         where = ["usuario_id = %s", "fecha >= %s", "fecha < %s"]
-        params = [usuario_id, primer_dia, primer_dia_siguiente]
+        params = [usuario_id, primer_dia, _primer_dia_siguiente(anio, mes)]
         if categoria:
             where.append("categoria = %s")
             params.append(categoria)
@@ -199,14 +292,11 @@ def obtener_gastos_exportacion(usuario_id, anio, mes, categoria=None, busqueda=N
             SELECT id, nombre, importe, categoria, tipo_gasto, fecha
             FROM gastos
             WHERE """
-        query += " AND ".join(where) + " ORDER BY fecha DESC, id DESC"
+        query += " AND ".join(where) + f" ORDER BY {_parsear_orden(orden)}"
         cursor.execute(query, tuple(params))
         return [_normalizar_gasto(g) for g in cursor.fetchall()]
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
 
 def _estilo_hoja_excel(ws):
@@ -223,15 +313,9 @@ def _estilo_hoja_excel(ws):
         ws.column_dimensions[col].width = width
 
 
-
-
-
 def _categorias_usuario(usuario_id):
-    conexion = None
-    cursor = None
+    cursor = obtener_conexion().cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             """
             SELECT DISTINCT categoria
@@ -243,10 +327,7 @@ def _categorias_usuario(usuario_id):
         )
         return [fila["categoria"] for fila in cursor.fetchall()]
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
 
 def obtener_gastos_usuario(
@@ -258,12 +339,8 @@ def obtener_gastos_usuario(
     pagina=1,
     por_pagina=15,
 ):
-    conexion = None
-    cursor = None
+    cursor = obtener_conexion().cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
-
         cursor.execute(
             "SELECT COUNT(*) AS cantidad FROM gastos WHERE usuario_id = %s",
             (usuario_id,),
@@ -274,8 +351,7 @@ def obtener_gastos_usuario(
             "SELECT COALESCE(SUM(importe), 0) AS total FROM gastos WHERE usuario_id = %s",
             (usuario_id,),
         )
-        total = cursor.fetchone()["total"] or 0
-        total_gastado = _formatear_monto(total)
+        total_gastado = _formatear_monto(cursor.fetchone()["total"])
 
         cursor.execute(
             "SELECT COUNT(DISTINCT categoria) AS cantidad FROM gastos WHERE usuario_id = %s",
@@ -331,47 +407,66 @@ def obtener_gastos_usuario(
             "pagina": pagina,
         }
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
 
 def obtener_resumen_mensual(usuario_id, anio, mes):
-    conexion = None
-    cursor = None
+    cursor = obtener_conexion().cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
-
         primer_dia = date(anio, mes, 1)
-        if mes == 12:
-            primer_dia_siguiente = date(anio + 1, 1, 1)
-        else:
-            primer_dia_siguiente = date(anio, mes + 1, 1)
+        primer_dia_siguiente = _primer_dia_siguiente(anio, mes)
 
+        meses_evolucion = []
+        for offset in range(5, -1, -1):
+            m = mes - offset
+            a = anio
+            while m <= 0:
+                m += 12
+                a -= 1
+            while m > 12:
+                m -= 12
+                a += 1
+            meses_evolucion.append((a, m))
+
+        placeholders = ", ".join(["(%s, %s)"] * len(meses_evolucion))
+        params_meses = [valor for periodo in meses_evolucion for valor in periodo]
         cursor.execute(
-            """
-            SELECT
-                COUNT(*) AS cantidad,
-                COALESCE(SUM(importe), 0) AS total,
-                COALESCE(SUM(CASE WHEN tipo_gasto = 'necesario' THEN importe ELSE 0 END), 0) AS total_necesarios,
-                COALESCE(SUM(CASE WHEN tipo_gasto = 'innecesario' THEN importe ELSE 0 END), 0) AS total_innecesarios,
-                COUNT(*) FILTER (WHERE tipo_gasto = 'necesario') AS cantidad_necesarios,
-                COUNT(*) FILTER (WHERE tipo_gasto = 'innecesario') AS cantidad_innecesarios,
-                COUNT(*) FILTER (WHERE tipo_gasto IS NULL OR (tipo_gasto <> 'necesario' AND tipo_gasto <> 'innecesario')) AS cantidad_sin_clasificar
-            FROM gastos
-            WHERE usuario_id = %s
-              AND fecha >= %s
-              AND fecha < %s
+            f"""
+            WITH meses(anio, mes) AS (VALUES {placeholders}),
+                 rango AS (
+                     SELECT anio, mes,
+                            make_date(anio, mes, 1) AS inicio,
+                            (make_date(anio, mes, 1) + INTERVAL '1 month')::date AS fin
+                     FROM meses
+                 )
+            SELECT r.anio,
+                   r.mes,
+                   COUNT(g.id) AS cantidad,
+                   COALESCE(SUM(g.importe), 0) AS total,
+                   COALESCE(SUM(CASE WHEN g.tipo_gasto = 'necesario' THEN g.importe ELSE 0 END), 0) AS necesarios,
+                   COALESCE(SUM(CASE WHEN g.tipo_gasto = 'innecesario' THEN g.importe ELSE 0 END), 0) AS innecesarios,
+                   COUNT(*) FILTER (WHERE g.tipo_gasto = 'necesario') AS cantidad_necesarios,
+                   COUNT(*) FILTER (WHERE g.tipo_gasto = 'innecesario') AS cantidad_innecesarios,
+                   COUNT(*) FILTER (
+                       WHERE g.id IS NOT NULL
+                         AND (g.tipo_gasto IS NULL OR g.tipo_gasto NOT IN ('necesario', 'innecesario'))
+                   ) AS cantidad_sin_clasificar
+            FROM rango r
+            LEFT JOIN gastos g
+                   ON g.usuario_id = %s
+                  AND g.fecha >= r.inicio
+                  AND g.fecha < r.fin
+            GROUP BY r.anio, r.mes
+            ORDER BY r.anio, r.mes
             """,
-            (usuario_id, primer_dia, primer_dia_siguiente),
+            tuple(params_meses + [usuario_id]),
         )
-        fila = cursor.fetchone() or {}
+        por_periodo = {(int(f["anio"]), int(f["mes"])): f for f in cursor.fetchall()}
+        fila = por_periodo.get((anio, mes), {})
 
-        total = float(fila.get("total") or 0)
-        total_necesarios = float(fila.get("total_necesarios") or 0)
-        total_innecesarios = float(fila.get("total_innecesarios") or 0)
+        total = _a_decimal(fila.get("total"))
+        total_necesarios = _a_decimal(fila.get("necesarios"))
+        total_innecesarios = _a_decimal(fila.get("innecesarios"))
         cantidad = int(fila.get("cantidad") or 0)
         cantidad_necesarios = int(fila.get("cantidad_necesarios") or 0)
         cantidad_innecesarios = int(fila.get("cantidad_innecesarios") or 0)
@@ -381,8 +476,8 @@ def obtener_resumen_mensual(usuario_id, anio, mes):
             porcentaje_necesarios = round((total_necesarios / total) * 100, 1)
             porcentaje_innecesarios = round((total_innecesarios / total) * 100, 1)
         else:
-            porcentaje_necesarios = 0.0
-            porcentaje_innecesarios = 0.0
+            porcentaje_necesarios = Decimal(0)
+            porcentaje_innecesarios = Decimal(0)
 
         cursor.execute(
             """
@@ -409,7 +504,7 @@ def obtener_resumen_mensual(usuario_id, anio, mes):
         )
         top_categorias = []
         for fila_cat in cursor.fetchall():
-            total_cat = float(fila_cat.get("total") or 0)
+            total_cat = _a_decimal(fila_cat.get("total"))
             top_categorias.append(
                 {
                     "categoria": fila_cat.get("categoria") or "Sin categoría",
@@ -419,43 +514,13 @@ def obtener_resumen_mensual(usuario_id, anio, mes):
                 }
             )
 
-        meses_evolucion = []
-        for offset in range(5, -1, -1):
-            m = mes - offset
-            a = anio
-            while m <= 0:
-                m += 12
-                a -= 1
-            while m > 12:
-                m -= 12
-                a += 1
-            meses_evolucion.append((a, m))
-
         evolucion = []
-        max_total = 0.0
+        max_total = Decimal(0)
         for a, m in meses_evolucion:
-            inicio_mes = date(a, m, 1)
-            if m == 12:
-                fin_mes = date(a + 1, 1, 1)
-            else:
-                fin_mes = date(a, m + 1, 1)
-            cursor.execute(
-                """
-                SELECT
-                    COALESCE(SUM(importe), 0) AS total,
-                    COALESCE(SUM(CASE WHEN tipo_gasto = 'necesario' THEN importe ELSE 0 END), 0) AS necesarios,
-                    COALESCE(SUM(CASE WHEN tipo_gasto = 'innecesario' THEN importe ELSE 0 END), 0) AS innecesarios
-                FROM gastos
-                WHERE usuario_id = %s
-                  AND fecha >= %s
-                  AND fecha < %s
-                """,
-                (usuario_id, inicio_mes, fin_mes),
-            )
-            row = cursor.fetchone() or {}
-            total_mes = float(row.get("total") or 0)
-            nec = float(row.get("necesarios") or 0)
-            inn = float(row.get("innecesarios") or 0)
+            fila_mes = por_periodo.get((a, m), {})
+            total_mes = _a_decimal(fila_mes.get("total"))
+            nec = _a_decimal(fila_mes.get("necesarios"))
+            inn = _a_decimal(fila_mes.get("innecesarios"))
             if total_mes > max_total:
                 max_total = total_mes
             evolucion.append(
@@ -473,9 +538,10 @@ def obtener_resumen_mensual(usuario_id, anio, mes):
 
         for item in evolucion:
             if max_total > 0:
-                item["pct_total"] = round((item["total"] / max_total) * 100, 2)
-                item["pct_necesarios"] = round((item["necesarios"] / max_total) * 100, 2)
-                item["pct_innecesarios"] = round((item["innecesarios"] / max_total) * 100, 2)
+                base = float(max_total)
+                item["pct_total"] = round(float(item["total"]) / base * 100, 2)
+                item["pct_necesarios"] = round(float(item["necesarios"]) / base * 100, 2)
+                item["pct_innecesarios"] = round(float(item["innecesarios"]) / base * 100, 2)
             else:
                 item["pct_total"] = 0
                 item["pct_necesarios"] = 0
@@ -503,19 +569,14 @@ def obtener_resumen_mensual(usuario_id, anio, mes):
             "tiene_datos": cantidad > 0,
         }
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
+
 
 def obtener_total_mensual(usuario_id, anio, mes):
-    conexion = None
-    cursor = None
+    cursor = obtener_conexion().cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         inicio = date(anio, mes, 1)
-        fin = date(anio + 1, 1, 1) if mes == 12 else date(anio, mes + 1, 1)
+        fin = _primer_dia_siguiente(anio, mes)
         cursor.execute(
             """
             SELECT COALESCE(SUM(importe), 0) AS total, COUNT(*) AS cantidad
@@ -525,20 +586,31 @@ def obtener_total_mensual(usuario_id, anio, mes):
             (usuario_id, inicio, fin),
         )
         fila = cursor.fetchone() or {}
-        return float(fila.get("total") or 0), int(fila.get("cantidad") or 0)
+        return _a_decimal(fila.get("total")), int(fila.get("cantidad") or 0)
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
+
+
+def _ahorro_vacio(disponible=True):
+    return {
+        "tiene_meta": False,
+        "objetivo": Decimal(0),
+        "ahorrado": Decimal(0),
+        "restante": Decimal(0),
+        "objetivo_mostrar": _formatear_monto(0),
+        "ahorrado_mostrar": _formatear_monto(0),
+        "restante_mostrar": _formatear_monto(0),
+        "porcentaje": 0.0,
+        "porcentaje_barra": 0.0,
+        "completado": False,
+        "disponible": disponible,
+    }
 
 
 def obtener_ahorro(usuario_id, anio, mes):
-    conexion = None
-    cursor = None
+    sin_meta = _ahorro_vacio()
+    cursor = obtener_conexion().cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             """
             SELECT objetivo, ahorrado
@@ -549,23 +621,11 @@ def obtener_ahorro(usuario_id, anio, mes):
         )
         fila = cursor.fetchone()
         if not fila:
-            return {
-                "tiene_meta": False,
-                "objetivo": 0.0,
-                "ahorrado": 0.0,
-                "restante": 0.0,
-                "objetivo_mostrar": "0",
-                "ahorrado_mostrar": "0",
-                "restante_mostrar": "0",
-                "porcentaje": 0.0,
-                "porcentaje_barra": 0.0,
-                "completado": False,
-                "disponible": True,
-            }
-        objetivo = float(fila.get("objetivo") or 0)
-        ahorrado = float(fila.get("ahorrado") or 0)
-        restante = max(objetivo - ahorrado, 0.0)
-        porcentaje = round((ahorrado / objetivo) * 100, 1) if objetivo > 0 else 0.0
+            return dict(sin_meta)
+        objetivo = _a_decimal(fila.get("objetivo"))
+        ahorrado = _a_decimal(fila.get("ahorrado"))
+        restante = max(objetivo - ahorrado, Decimal(0))
+        porcentaje = round(float(ahorrado / objetivo) * 100, 1) if objetivo > 0 else 0.0
         return {
             "tiene_meta": True,
             "objetivo": objetivo,
@@ -579,33 +639,18 @@ def obtener_ahorro(usuario_id, anio, mes):
             "completado": ahorrado >= objetivo and objetivo > 0,
             "disponible": True,
         }
-    except Exception:
-        return {
-            "tiene_meta": False,
-            "objetivo": 0.0,
-            "ahorrado": 0.0,
-            "restante": 0.0,
-            "objetivo_mostrar": "0",
-            "ahorrado_mostrar": "0",
-            "restante_mostrar": "0",
-            "porcentaje": 0.0,
-            "porcentaje_barra": 0.0,
-            "completado": False,
-            "disponible": False,
-        }
+    except DatabaseError as error:
+        if _codigo_error_db(error) == "42P01":
+            return _ahorro_vacio(disponible=False)
+        app.logger.exception("Error al obtener la meta de ahorro del usuario %s", usuario_id)
+        raise
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
 
 def obtener_gasto_por_id(gasto_id, usuario_id):
-    conexion = None
-    cursor = None
+    cursor = obtener_conexion().cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             """
             SELECT id, nombre, importe, categoria, tipo_gasto, fecha
@@ -616,10 +661,7 @@ def obtener_gasto_por_id(gasto_id, usuario_id):
         )
         return _normalizar_gasto(cursor.fetchone())
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
 
 @app.route("/registro", methods=["GET", "POST"])
@@ -628,40 +670,33 @@ def registro():
         return redirect(url_for("inicio"))
 
     if request.method == "POST":
-        nombre = request.form.get("nombre", "").strip()
-        email = request.form.get("email", "").strip().lower()
+        nombre = _parsear_texto(request.form.get("nombre"), MAX_NOMBRE)
+        email = (request.form.get("email", "").strip().lower())[:MAX_EMAIL]
         password = request.form.get("password", "")
         confirmar = request.form.get("confirmar_password", "")
 
         errores = []
         if not nombre:
-            errores.append("El nombre es obligatorio.")
+            errores.append(f"El nombre es obligatorio y no puede superar {MAX_NOMBRE} caracteres.")
         if not email:
             errores.append("El correo electrónico es obligatorio.")
-        elif not EMAIL_RE.match(email):
+        elif len(email) > MAX_EMAIL or not EMAIL_RE.match(email):
             errores.append("El formato del correo electrónico no es válido.")
         if not password:
             errores.append("La contraseña es obligatoria.")
-        elif len(password) < 8:
-            errores.append("La contraseña debe tener al menos 8 caracteres.")
+        elif len(password) < 8 or len(password) > MAX_PASSWORD:
+            errores.append(f"La contraseña debe tener entre 8 y {MAX_PASSWORD} caracteres.")
         if password != confirmar:
             errores.append("Las contraseñas no coinciden.")
 
         if errores:
             for error in errores:
                 flash(error, "error")
-            return render_template("register.html", nombre=nombre, email=email), 400
+            return render_template("register.html", nombre=request.form.get("nombre", "").strip(), email=email), 400
 
-        conexion = None
-        cursor = None
+        conexion = obtener_conexion()
+        cursor = conexion.cursor()
         try:
-            conexion = conectar()
-            cursor = conexion.cursor()
-            cursor.execute("SELECT id FROM usuarios WHERE email = %s", (email,))
-            if cursor.fetchone():
-                flash("Ya existe una cuenta registrada con ese correo electrónico.", "error")
-                return render_template("register.html", nombre=nombre, email=email), 409
-
             password_hash = generate_password_hash(password)
             cursor.execute(
                 """
@@ -673,14 +708,21 @@ def registro():
             conexion.commit()
             flash("Cuenta creada correctamente. Ya puedes iniciar sesión.", "success")
             return redirect(url_for("login"))
+        except IntegrityError as error:
+            conexion.rollback()
+            if _codigo_error_db(error) == "23505":
+                flash("Ya existe una cuenta registrada con ese correo electrónico.", "error")
+                return render_template("register.html", nombre=nombre, email=email), 409
+            app.logger.exception("Error de integridad al registrar usuario")
+            flash("No se pudo completar el registro. Intenta nuevamente.", "error")
+            return render_template("register.html", nombre=nombre, email=email), 500
         except Exception:
+            conexion.rollback()
+            app.logger.exception("Error al registrar usuario")
             flash("No se pudo completar el registro. Intenta nuevamente.", "error")
             return render_template("register.html", nombre=nombre, email=email), 500
         finally:
-            if cursor is not None:
-                cursor.close()
-            if conexion is not None:
-                conexion.close()
+            cursor.close()
 
     return render_template("register.html")
 
@@ -691,37 +733,40 @@ def login():
         return redirect(url_for("inicio"))
 
     if request.method == "POST":
-        email = request.form.get("email", "").strip().lower()
+        email = (request.form.get("email", "").strip().lower())[:MAX_EMAIL]
         password = request.form.get("password", "")
+        clave = _clave_intentos_login()
 
         if not email or not password:
             flash("Debes ingresar tu correo y contraseña.", "error")
             return render_template("login.html", email=email), 400
 
-        conexion = None
-        cursor = None
+        if _login_bloqueado(clave):
+            flash("Demasiados intentos fallidos. Espera unos minutos antes de volver a intentar.", "error")
+            return render_template("login.html", email=email), 429
+
+        cursor = obtener_conexion().cursor()
         try:
-            conexion = conectar()
-            cursor = conexion.cursor()
             cursor.execute(
                 "SELECT id, nombre, password_hash FROM usuarios WHERE email = %s",
                 (email,),
             )
             usuario = cursor.fetchone()
         except Exception:
+            app.logger.exception("Error al consultar usuario en login")
             flash("No se pudo iniciar sesión en este momento. Intenta nuevamente.", "error")
             return render_template("login.html", email=email), 500
         finally:
-            if cursor is not None:
-                cursor.close()
-            if conexion is not None:
-                conexion.close()
+            cursor.close()
 
         if not usuario or not check_password_hash(usuario["password_hash"], password):
+            _registrar_intento_fallido(clave)
             flash("Correo o contraseña incorrectos.", "error")
             return render_template("login.html", email=email), 401
 
+        _limpiar_intentos_login(clave)
         session.clear()
+        session["csrf_token"] = secrets.token_urlsafe(32)
         session["usuario_id"] = usuario["id"]
         session["usuario_nombre"] = usuario["nombre"]
         flash(f"Bienvenido, {usuario['nombre']}.", "success")
@@ -742,7 +787,7 @@ def logout():
 @login_required
 def inicio():
     usuario = obtener_usuario_actual()
-    categoria_filtro = request.args.get("categoria", "").strip()
+    categoria_filtro = (request.args.get("categoria", "").strip())[:MAX_CATEGORIA]
     busqueda = request.args.get("q", "").strip()[:100]
     tipo_filtro = _parsear_tipo_gasto(request.args.get("tipo")) or ""
     orden = request.args.get("orden", "fecha_desc")
@@ -753,6 +798,8 @@ def inicio():
     if not periodo_valido and (request.args.get("mes") or request.args.get("anio")):
         flash("El período seleccionado no es válido. Se muestra el mes actual.", "error")
 
+    hoy = date.today()
+    anios = sorted(set(range(hoy.year - 4, hoy.year + 2)) | {anio})
     try:
         datos = obtener_gastos_usuario(
             usuario["id"],
@@ -770,7 +817,7 @@ def inicio():
         total_actual = resumen_mensual["total"]
         variacion_total = total_actual - total_anterior
         variacion_porcentaje = (
-            round((variacion_total / total_anterior) * 100, 1) if total_anterior > 0 else None
+            round(float(variacion_total / total_anterior) * 100, 1) if total_anterior > 0 else None
         )
         resumen_mensual.update(
             {
@@ -796,18 +843,20 @@ def inicio():
             ahorro=ahorro,
             resumen_mensual=resumen_mensual,
             meses=MESES,
-            anios=list(range(date.today().year - 4, date.today().year + 2)),
-            fecha_hoy=date.today().isoformat(),
+            anios=anios,
+            fecha_hoy=hoy.isoformat(),
             **datos,
         )
     except Exception:
+        app.logger.exception("Error al cargar el panel del usuario %s", usuario["id"])
         flash("Ocurrió un error al cargar tus gastos.", "error")
+        anio_anterior, mes_anterior = _mes_anterior(anio, mes)
         return render_template(
             "index.html",
             usuario=usuario,
             gastos=[],
             cantidad_gastos=0,
-            total_gastado="0",
+            total_gastado="0,00",
             cantidad_categorias=0,
             categorias=[],
             cantidad_filtrada=0,
@@ -817,15 +866,15 @@ def inicio():
             busqueda=busqueda,
             tipo_filtro=tipo_filtro,
             orden=orden,
-            ahorro=obtener_ahorro(usuario["id"], anio, mes),
+            ahorro=_ahorro_vacio(),
             resumen_mensual={
                 "anio": anio,
                 "mes": mes,
                 "mes_nombre": MESES.get(mes, ""),
-                "total": 0,
-                "total_mostrar": "0",
-                "total_necesarios_mostrar": "0",
-                "total_innecesarios_mostrar": "0",
+                "total": Decimal(0),
+                "total_mostrar": "0,00",
+                "total_necesarios_mostrar": "0,00",
+                "total_innecesarios_mostrar": "0,00",
                 "cantidad": 0,
                 "cantidad_necesarios": 0,
                 "cantidad_innecesarios": 0,
@@ -836,19 +885,19 @@ def inicio():
                 "top_categorias": [],
                 "evolucion": [],
                 "tiene_datos": False,
-                "total_anterior": 0,
-                "total_anterior_mostrar": "0",
+                "total_anterior": Decimal(0),
+                "total_anterior_mostrar": "0,00",
                 "cantidad_anterior": 0,
-                "variacion_total": 0,
-                "variacion_total_mostrar": "0",
+                "variacion_total": Decimal(0),
+                "variacion_total_mostrar": "0,00",
                 "variacion_porcentaje": None,
                 "variacion_tendencia": "igual",
-                "mes_anterior_nombre": MESES[_mes_anterior(anio, mes)[1]],
-                "anio_anterior": _mes_anterior(anio, mes)[0],
+                "mes_anterior_nombre": MESES[mes_anterior],
+                "anio_anterior": anio_anterior,
             },
             meses=MESES,
-            anios=list(range(date.today().year - 4, date.today().year + 2)),
-            fecha_hoy=date.today().isoformat(),
+            anios=anios,
+            fecha_hoy=hoy.isoformat(),
         ), 500
 
 
@@ -856,7 +905,7 @@ def inicio():
 @login_required
 def crear_gasto():
     usuario = obtener_usuario_actual()
-    nombre = request.form.get("nombre", "").strip()
+    nombre = _parsear_texto(request.form.get("nombre"), MAX_NOMBRE)
     categoria = _categoria_del_formulario()
     importe = _parsear_importe(request.form.get("importe"))
     tipo_gasto = _parsear_tipo_gasto(request.form.get("tipo_gasto"))
@@ -866,11 +915,9 @@ def crear_gasto():
         flash("Completa todos los campos del gasto con valores válidos (incluye tipo y fecha).", "error")
         return redirect(url_for("inicio"))
 
-    conexion = None
-    cursor = None
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             """
             INSERT INTO gastos (nombre, importe, categoria, tipo_gasto, fecha, usuario_id)
@@ -881,12 +928,11 @@ def crear_gasto():
         conexion.commit()
         flash("Gasto registrado correctamente.", "success")
     except Exception:
+        conexion.rollback()
+        app.logger.exception("Error al registrar gasto del usuario %s", usuario["id"])
         flash("No se pudo registrar el gasto. Intenta nuevamente.", "error")
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
     return redirect(url_for("inicio"))
 
@@ -895,7 +941,7 @@ def crear_gasto():
 @login_required
 def editar_gasto(gasto_id):
     usuario = obtener_usuario_actual()
-    nombre = request.form.get("nombre", "").strip()
+    nombre = _parsear_texto(request.form.get("nombre"), MAX_NOMBRE)
     categoria = _categoria_del_formulario()
     importe = _parsear_importe(request.form.get("importe"))
     tipo_gasto = _parsear_tipo_gasto(request.form.get("tipo_gasto"))
@@ -905,11 +951,9 @@ def editar_gasto(gasto_id):
         flash("No se pudo actualizar el gasto: datos inválidos (incluye tipo y fecha).", "error")
         return redirect(url_for("inicio"))
 
-    conexion = None
-    cursor = None
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             """
             UPDATE gastos
@@ -924,12 +968,11 @@ def editar_gasto(gasto_id):
         else:
             flash("Gasto actualizado correctamente.", "success")
     except Exception:
+        conexion.rollback()
+        app.logger.exception("Error al editar gasto %s del usuario %s", gasto_id, usuario["id"])
         flash("No se pudo actualizar el gasto. Intenta nuevamente.", "error")
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
     return redirect(url_for("inicio"))
 
@@ -938,11 +981,9 @@ def editar_gasto(gasto_id):
 @login_required
 def eliminar_gasto(gasto_id):
     usuario = obtener_usuario_actual()
-    conexion = None
-    cursor = None
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             "DELETE FROM gastos WHERE id = %s AND usuario_id = %s",
             (gasto_id, usuario["id"]),
@@ -953,12 +994,11 @@ def eliminar_gasto(gasto_id):
         else:
             flash("Gasto eliminado correctamente.", "success")
     except Exception:
+        conexion.rollback()
+        app.logger.exception("Error al eliminar gasto %s del usuario %s", gasto_id, usuario["id"])
         flash("No se pudo eliminar el gasto. Intenta nuevamente.", "error")
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
     return redirect(url_for("inicio"))
 
@@ -970,18 +1010,16 @@ def guardar_objetivo_ahorro():
     mes, anio, periodo_valido = _parsear_mes_anio(
         request.form.get("mes"), request.form.get("anio")
     )
-    objetivo = _parsear_limite(request.form.get("objetivo"))
+    objetivo = _parsear_monto_positivo(request.form.get("objetivo"))
     destino = url_for("inicio", mes=mes, anio=anio, _anchor="ahorro")
 
     if not periodo_valido or objetivo is None:
         flash("Indica un monto objetivo válido mayor a cero.", "error")
         return redirect(destino)
 
-    conexion = None
-    cursor = None
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             """
             INSERT INTO metas_ahorro (usuario_id, anio, mes, objetivo, ahorrado)
@@ -993,13 +1031,19 @@ def guardar_objetivo_ahorro():
         )
         conexion.commit()
         flash("Objetivo de ahorro guardado correctamente.", "success")
+    except DatabaseError as error:
+        conexion.rollback()
+        if _codigo_error_db(error) == "42P01":
+            flash("Para usar ahorro ejecuta la migración db/migrations/004_ahorro_mensual.sql.", "error")
+        else:
+            app.logger.exception("Error al guardar objetivo de ahorro del usuario %s", usuario["id"])
+            flash("No se pudo guardar el objetivo de ahorro. Intenta nuevamente.", "error")
     except Exception:
+        conexion.rollback()
+        app.logger.exception("Error al guardar objetivo de ahorro del usuario %s", usuario["id"])
         flash("No se pudo guardar el objetivo de ahorro. Intenta nuevamente.", "error")
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
     return redirect(destino)
 
@@ -1011,18 +1055,16 @@ def depositar_ahorro():
     mes, anio, periodo_valido = _parsear_mes_anio(
         request.form.get("mes"), request.form.get("anio")
     )
-    monto = _parsear_limite(request.form.get("monto"))
+    monto = _parsear_monto_positivo(request.form.get("monto"))
     destino = url_for("inicio", mes=mes, anio=anio, _anchor="ahorro")
 
     if not periodo_valido or monto is None:
         flash("Indica un monto a depositar válido mayor a cero.", "error")
         return redirect(destino)
 
-    conexion = None
-    cursor = None
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             """
             UPDATE metas_ahorro
@@ -1036,13 +1078,19 @@ def depositar_ahorro():
             flash("Primero define un objetivo de ahorro para este mes.", "error")
         else:
             flash("Depósito registrado en tu ahorro.", "success")
+    except DatabaseError as error:
+        conexion.rollback()
+        if _codigo_error_db(error) == "42P01":
+            flash("Para usar ahorro ejecuta la migración db/migrations/004_ahorro_mensual.sql.", "error")
+        else:
+            app.logger.exception("Error al depositar ahorro del usuario %s", usuario["id"])
+            flash("No se pudo registrar el depósito. Intenta nuevamente.", "error")
     except Exception:
+        conexion.rollback()
+        app.logger.exception("Error al depositar ahorro del usuario %s", usuario["id"])
         flash("No se pudo registrar el depósito. Intenta nuevamente.", "error")
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
     return redirect(destino)
 
@@ -1060,11 +1108,9 @@ def reiniciar_ahorro():
         flash("No se pudo reiniciar el ahorro.", "error")
         return redirect(destino)
 
-    conexion = None
-    cursor = None
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
     try:
-        conexion = conectar()
-        cursor = conexion.cursor()
         cursor.execute(
             """
             DELETE FROM metas_ahorro
@@ -1074,13 +1120,19 @@ def reiniciar_ahorro():
         )
         conexion.commit()
         flash("Meta de ahorro reiniciada correctamente.", "success")
+    except DatabaseError as error:
+        conexion.rollback()
+        if _codigo_error_db(error) == "42P01":
+            flash("Para usar ahorro ejecuta la migración db/migrations/004_ahorro_mensual.sql.", "error")
+        else:
+            app.logger.exception("Error al reiniciar ahorro del usuario %s", usuario["id"])
+            flash("No se pudo reiniciar el ahorro. Intenta nuevamente.", "error")
     except Exception:
+        conexion.rollback()
+        app.logger.exception("Error al reiniciar ahorro del usuario %s", usuario["id"])
         flash("No se pudo reiniciar el ahorro. Intenta nuevamente.", "error")
     finally:
-        if cursor is not None:
-            cursor.close()
-        if conexion is not None:
-            conexion.close()
+        cursor.close()
 
     return redirect(destino)
 
@@ -1089,16 +1141,22 @@ def reiniciar_ahorro():
 @login_required
 def exportar_gastos_csv():
     usuario = obtener_usuario_actual()
-    categoria_filtro = request.args.get("categoria", "").strip() or None
+    categoria_filtro = (request.args.get("categoria", "").strip() or None)
+    if categoria_filtro:
+        categoria_filtro = categoria_filtro[:MAX_CATEGORIA]
     busqueda = request.args.get("q", "").strip()[:100] or None
     tipo_filtro = _parsear_tipo_gasto(request.args.get("tipo")) or None
+    orden = request.args.get("orden", "fecha_desc")
     mes, anio, _ = _parsear_mes_anio(request.args.get("mes"), request.args.get("anio"))
 
     try:
         gastos = obtener_gastos_exportacion(
-            usuario["id"], anio, mes, categoria=categoria_filtro, busqueda=busqueda, tipo_gasto=tipo_filtro
+            usuario["id"], anio, mes,
+            categoria=categoria_filtro, busqueda=busqueda,
+            tipo_gasto=tipo_filtro, orden=orden,
         )
     except Exception:
+        app.logger.exception("Error al exportar CSV del usuario %s", usuario["id"])
         flash("No se pudo exportar el archivo. Intenta nuevamente.", "error")
         return redirect(url_for("inicio", mes=mes, anio=anio, categoria=categoria_filtro or ""))
 
@@ -1113,9 +1171,9 @@ def exportar_gastos_csv():
             tipo = "Innecesario"
         escritor.writerow([
             gasto["id"],
-            gasto["nombre"],
-            f"{float(gasto['importe'] or 0):.2f}",
-            gasto.get("categoria") or "",
+            _celda_segura(gasto["nombre"]),
+            f"{gasto['importe']:.2f}",
+            _celda_segura(gasto.get("categoria") or ""),
             tipo,
             gasto["fecha_iso"],
         ])
@@ -1135,6 +1193,7 @@ def exportar_resumen_csv():
     try:
         resumen = obtener_resumen_mensual(usuario["id"], anio, mes)
     except Exception:
+        app.logger.exception("Error al exportar resumen CSV del usuario %s", usuario["id"])
         flash("No se pudo exportar el resumen. Intenta nuevamente.", "error")
         return redirect(url_for("inicio", mes=mes, anio=anio, _anchor="resumen-mensual"))
 
@@ -1150,7 +1209,6 @@ def exportar_resumen_csv():
     escritor.writerow(["% necesarios", resumen["porcentaje_necesarios"]])
     escritor.writerow(["% innecesarios", resumen["porcentaje_innecesarios"]])
 
-
     respuesta = Response("\ufeff" + salida.getvalue(), mimetype="text/csv; charset=utf-8")
     respuesta.headers["Content-Disposition"] = (
         f"attachment; filename=resumen_{anio}-{mes:02d}.csv"
@@ -1162,17 +1220,23 @@ def exportar_resumen_csv():
 @login_required
 def exportar_gastos():
     usuario = obtener_usuario_actual()
-    categoria_filtro = request.args.get("categoria", "").strip() or None
+    categoria_filtro = (request.args.get("categoria", "").strip() or None)
+    if categoria_filtro:
+        categoria_filtro = categoria_filtro[:MAX_CATEGORIA]
     busqueda = request.args.get("q", "").strip()[:100] or None
     tipo_filtro = _parsear_tipo_gasto(request.args.get("tipo")) or None
+    orden = request.args.get("orden", "fecha_desc")
     mes, anio, _ = _parsear_mes_anio(request.args.get("mes"), request.args.get("anio"))
 
     try:
         gastos = obtener_gastos_exportacion(
-            usuario["id"], anio, mes, categoria=categoria_filtro, busqueda=busqueda, tipo_gasto=tipo_filtro
+            usuario["id"], anio, mes,
+            categoria=categoria_filtro, busqueda=busqueda,
+            tipo_gasto=tipo_filtro, orden=orden,
         )
         resumen = obtener_resumen_mensual(usuario["id"], anio, mes)
     except Exception:
+        app.logger.exception("Error al exportar Excel del usuario %s", usuario["id"])
         flash("No se pudo exportar el archivo. Intenta nuevamente.", "error")
         return redirect(url_for("inicio", mes=mes, anio=anio, categoria=categoria_filtro or ""))
 
@@ -1188,9 +1252,9 @@ def exportar_gastos():
             tipo = "Innecesario"
         ws.append([
             gasto["id"],
-            gasto["nombre"],
-            float(gasto["importe"] or 0),
-            gasto.get("categoria") or "",
+            _celda_segura(gasto["nombre"]),
+            float(gasto["importe"]),
+            _celda_segura(gasto.get("categoria") or ""),
             tipo,
             gasto.get("fecha"),
         ])
@@ -1204,8 +1268,8 @@ def exportar_gastos():
 
     ws_resumen = wb.create_sheet("Resumen")
     ws_resumen.append(["Resumen mensual", f"{resumen['mes_nombre']} {resumen['anio']}"])
-    ws_resumen.append(["Categoría filtrada", categoria_filtro or "Todas"])
-    ws_resumen.append(["Búsqueda", busqueda or "Sin búsqueda"])
+    ws_resumen.append(["Categoría filtrada", _celda_segura(categoria_filtro or "Todas")])
+    ws_resumen.append(["Búsqueda", _celda_segura(busqueda or "Sin búsqueda")])
     ws_resumen.append([])
     ws_resumen.append(["Métrica", "Valor"])
     ws_resumen.append(["Total del mes", float(resumen["total"])])
@@ -1230,15 +1294,22 @@ def exportar_gastos():
     )
 
 
+@app.errorhandler(400)
+def solicitud_invalida(error):
+    mensaje = getattr(error, "description", None) or "Solicitud inválida."
+    return render_template("error.html", codigo=400, titulo="Solicitud inválida", mensaje=mensaje), 400
+
+
 @app.errorhandler(404)
 def no_encontrado(_error):
-    if session.get("usuario_id"):
-        return redirect(url_for("inicio"))
-    return redirect(url_for("login"))
+    return render_template(
+        "error.html",
+        codigo=404,
+        titulo="Página no encontrada",
+        mensaje="La dirección solicitada no existe.",
+    ), 404
 
 
 if __name__ == "__main__":
     debug = os.getenv("FLASK_DEBUG", "0") == "1"
-    if not app.config["SECRET_KEY"]:
-        raise RuntimeError("Falta configurar SECRET_KEY en el archivo .env")
     app.run(debug=debug)
