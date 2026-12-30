@@ -61,7 +61,14 @@ def _ssl_context_from_mode(sslmode):
     mode = (sslmode or "require").lower()
     if mode == "disable":
         return None
-    return ssl.create_default_context()
+    contexto = ssl.create_default_context()
+    ca_local = os.path.join(os.path.dirname(os.path.abspath(__file__)), "supabase_root_2021_ca.pem")
+    if os.path.isfile(ca_local):
+        contexto.load_verify_locations(cafile=ca_local)
+    ca_extra = os.getenv("DB_CA_FILE")
+    if ca_extra:
+        contexto.load_verify_locations(cafile=ca_extra)
+    return contexto
 
 
 def _connect_from_url(database_url):

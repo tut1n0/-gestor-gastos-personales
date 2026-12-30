@@ -91,6 +91,14 @@ class ValidadoresTest(unittest.TestCase):
         self.assertEqual(modulo_app._codigo_error_db(error_db("42P01")), "42P01")
         self.assertEqual(modulo_app._codigo_error_db(IntegrityError("x", {"C": "23505"})), "23505")
 
+    def test_ssl_context_incluye_ca_de_supabase(self):
+        import conexion
+
+        self.assertIsNone(conexion._ssl_context_from_mode("disable"))
+        ctx = conexion._ssl_context_from_mode("require")
+        self.assertTrue(ctx.verify_mode != 0)
+        self.assertEqual(ctx.check_hostname, True)
+
 
 class AppTest(unittest.TestCase):
     def setUp(self):
@@ -151,6 +159,17 @@ class AppTest(unittest.TestCase):
                 data={"csrf_token": token, "email": "ana@correo.com", "password": "incorrecta"},
             )
         self.assertEqual(bloqueada.status_code, 429)
+
+    def test_login_maneja_error_de_conexion_sin_500_sin_controlar(self):
+        token = self.token_csrf()
+        with patch.object(modulo_app, "obtener_conexion", side_effect=RuntimeError("sin db")):
+            with self.assertLogs("app", level="ERROR"):
+                respuesta = self.client.post(
+                    "/login",
+                    data={"csrf_token": token, "email": "ana@correo.com", "password": "secreto"},
+                )
+        self.assertEqual(respuesta.status_code, 500)
+        self.assertIn("No se pudo iniciar sesión", respuesta.get_data(as_text=True))
 
     def test_obtener_ahorro_solo_oculta_tabla_faltante(self):
         cursor = CursorFalso([lambda c, q, p: lanzar(c, q, p, error_db("42P01"))])

@@ -694,9 +694,11 @@ def registro():
                 flash(error, "error")
             return render_template("register.html", nombre=request.form.get("nombre", "").strip(), email=email), 400
 
-        conexion = obtener_conexion()
-        cursor = conexion.cursor()
+        conexion = None
+        cursor = None
         try:
+            conexion = obtener_conexion()
+            cursor = conexion.cursor()
             password_hash = generate_password_hash(password)
             cursor.execute(
                 """
@@ -709,7 +711,8 @@ def registro():
             flash("Cuenta creada correctamente. Ya puedes iniciar sesión.", "success")
             return redirect(url_for("login"))
         except IntegrityError as error:
-            conexion.rollback()
+            if conexion is not None:
+                conexion.rollback()
             if _codigo_error_db(error) == "23505":
                 flash("Ya existe una cuenta registrada con ese correo electrónico.", "error")
                 return render_template("register.html", nombre=nombre, email=email), 409
@@ -717,12 +720,14 @@ def registro():
             flash("No se pudo completar el registro. Intenta nuevamente.", "error")
             return render_template("register.html", nombre=nombre, email=email), 500
         except Exception:
-            conexion.rollback()
+            if conexion is not None:
+                conexion.rollback()
             app.logger.exception("Error al registrar usuario")
             flash("No se pudo completar el registro. Intenta nuevamente.", "error")
             return render_template("register.html", nombre=nombre, email=email), 500
         finally:
-            cursor.close()
+            if cursor is not None:
+                cursor.close()
 
     return render_template("register.html")
 
@@ -745,8 +750,9 @@ def login():
             flash("Demasiados intentos fallidos. Espera unos minutos antes de volver a intentar.", "error")
             return render_template("login.html", email=email), 429
 
-        cursor = obtener_conexion().cursor()
+        cursor = None
         try:
+            cursor = obtener_conexion().cursor()
             cursor.execute(
                 "SELECT id, nombre, password_hash FROM usuarios WHERE email = %s",
                 (email,),
@@ -757,7 +763,8 @@ def login():
             flash("No se pudo iniciar sesión en este momento. Intenta nuevamente.", "error")
             return render_template("login.html", email=email), 500
         finally:
-            cursor.close()
+            if cursor is not None:
+                cursor.close()
 
         if not usuario or not check_password_hash(usuario["password_hash"], password):
             _registrar_intento_fallido(clave)
@@ -915,9 +922,11 @@ def crear_gasto():
         flash("Completa todos los campos del gasto con valores válidos (incluye tipo y fecha).", "error")
         return redirect(url_for("inicio"))
 
-    conexion = obtener_conexion()
-    cursor = conexion.cursor()
+    conexion = None
+    cursor = None
     try:
+        conexion = obtener_conexion()
+        cursor = conexion.cursor()
         cursor.execute(
             """
             INSERT INTO gastos (nombre, importe, categoria, tipo_gasto, fecha, usuario_id)
@@ -928,11 +937,13 @@ def crear_gasto():
         conexion.commit()
         flash("Gasto registrado correctamente.", "success")
     except Exception:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         app.logger.exception("Error al registrar gasto del usuario %s", usuario["id"])
         flash("No se pudo registrar el gasto. Intenta nuevamente.", "error")
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
 
     return redirect(url_for("inicio"))
 
@@ -951,9 +962,11 @@ def editar_gasto(gasto_id):
         flash("No se pudo actualizar el gasto: datos inválidos (incluye tipo y fecha).", "error")
         return redirect(url_for("inicio"))
 
-    conexion = obtener_conexion()
-    cursor = conexion.cursor()
+    conexion = None
+    cursor = None
     try:
+        conexion = obtener_conexion()
+        cursor = conexion.cursor()
         cursor.execute(
             """
             UPDATE gastos
@@ -968,11 +981,13 @@ def editar_gasto(gasto_id):
         else:
             flash("Gasto actualizado correctamente.", "success")
     except Exception:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         app.logger.exception("Error al editar gasto %s del usuario %s", gasto_id, usuario["id"])
         flash("No se pudo actualizar el gasto. Intenta nuevamente.", "error")
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
 
     return redirect(url_for("inicio"))
 
@@ -981,9 +996,11 @@ def editar_gasto(gasto_id):
 @login_required
 def eliminar_gasto(gasto_id):
     usuario = obtener_usuario_actual()
-    conexion = obtener_conexion()
-    cursor = conexion.cursor()
+    conexion = None
+    cursor = None
     try:
+        conexion = obtener_conexion()
+        cursor = conexion.cursor()
         cursor.execute(
             "DELETE FROM gastos WHERE id = %s AND usuario_id = %s",
             (gasto_id, usuario["id"]),
@@ -994,11 +1011,13 @@ def eliminar_gasto(gasto_id):
         else:
             flash("Gasto eliminado correctamente.", "success")
     except Exception:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         app.logger.exception("Error al eliminar gasto %s del usuario %s", gasto_id, usuario["id"])
         flash("No se pudo eliminar el gasto. Intenta nuevamente.", "error")
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
 
     return redirect(url_for("inicio"))
 
@@ -1017,9 +1036,11 @@ def guardar_objetivo_ahorro():
         flash("Indica un monto objetivo válido mayor a cero.", "error")
         return redirect(destino)
 
-    conexion = obtener_conexion()
-    cursor = conexion.cursor()
+    conexion = None
+    cursor = None
     try:
+        conexion = obtener_conexion()
+        cursor = conexion.cursor()
         cursor.execute(
             """
             INSERT INTO metas_ahorro (usuario_id, anio, mes, objetivo, ahorrado)
@@ -1032,18 +1053,21 @@ def guardar_objetivo_ahorro():
         conexion.commit()
         flash("Objetivo de ahorro guardado correctamente.", "success")
     except DatabaseError as error:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         if _codigo_error_db(error) == "42P01":
             flash("Para usar ahorro ejecuta la migración db/migrations/004_ahorro_mensual.sql.", "error")
         else:
             app.logger.exception("Error al guardar objetivo de ahorro del usuario %s", usuario["id"])
             flash("No se pudo guardar el objetivo de ahorro. Intenta nuevamente.", "error")
     except Exception:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         app.logger.exception("Error al guardar objetivo de ahorro del usuario %s", usuario["id"])
         flash("No se pudo guardar el objetivo de ahorro. Intenta nuevamente.", "error")
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
 
     return redirect(destino)
 
@@ -1062,9 +1086,11 @@ def depositar_ahorro():
         flash("Indica un monto a depositar válido mayor a cero.", "error")
         return redirect(destino)
 
-    conexion = obtener_conexion()
-    cursor = conexion.cursor()
+    conexion = None
+    cursor = None
     try:
+        conexion = obtener_conexion()
+        cursor = conexion.cursor()
         cursor.execute(
             """
             UPDATE metas_ahorro
@@ -1079,18 +1105,21 @@ def depositar_ahorro():
         else:
             flash("Depósito registrado en tu ahorro.", "success")
     except DatabaseError as error:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         if _codigo_error_db(error) == "42P01":
             flash("Para usar ahorro ejecuta la migración db/migrations/004_ahorro_mensual.sql.", "error")
         else:
             app.logger.exception("Error al depositar ahorro del usuario %s", usuario["id"])
             flash("No se pudo registrar el depósito. Intenta nuevamente.", "error")
     except Exception:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         app.logger.exception("Error al depositar ahorro del usuario %s", usuario["id"])
         flash("No se pudo registrar el depósito. Intenta nuevamente.", "error")
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
 
     return redirect(destino)
 
@@ -1108,9 +1137,11 @@ def reiniciar_ahorro():
         flash("No se pudo reiniciar el ahorro.", "error")
         return redirect(destino)
 
-    conexion = obtener_conexion()
-    cursor = conexion.cursor()
+    conexion = None
+    cursor = None
     try:
+        conexion = obtener_conexion()
+        cursor = conexion.cursor()
         cursor.execute(
             """
             DELETE FROM metas_ahorro
@@ -1121,18 +1152,21 @@ def reiniciar_ahorro():
         conexion.commit()
         flash("Meta de ahorro reiniciada correctamente.", "success")
     except DatabaseError as error:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         if _codigo_error_db(error) == "42P01":
             flash("Para usar ahorro ejecuta la migración db/migrations/004_ahorro_mensual.sql.", "error")
         else:
             app.logger.exception("Error al reiniciar ahorro del usuario %s", usuario["id"])
             flash("No se pudo reiniciar el ahorro. Intenta nuevamente.", "error")
     except Exception:
-        conexion.rollback()
+        if conexion is not None:
+            conexion.rollback()
         app.logger.exception("Error al reiniciar ahorro del usuario %s", usuario["id"])
         flash("No se pudo reiniciar el ahorro. Intenta nuevamente.", "error")
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
 
     return redirect(destino)
 
@@ -1308,6 +1342,17 @@ def no_encontrado(_error):
         titulo="Página no encontrada",
         mensaje="La dirección solicitada no existe.",
     ), 404
+
+
+@app.errorhandler(500)
+def error_interno(_error):
+    app.logger.exception("Error interno no controlado")
+    return render_template(
+        "error.html",
+        codigo=500,
+        titulo="Error interno",
+        mensaje="Ocurrió un error inesperado. Intenta nuevamente en unos momentos.",
+    ), 500
 
 
 if __name__ == "__main__":
