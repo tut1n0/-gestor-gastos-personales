@@ -3,6 +3,8 @@ import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
+import conexion
+
 os.environ.setdefault("SECRET_KEY", "clave-de-prueba-no-produccion")
 os.environ.setdefault("SESSION_COOKIE_SECURE", "0")
 
@@ -68,6 +70,27 @@ def error_db(codigo):
 
 def lanzar(cursor, query, params, error):
     raise error
+
+
+class ConexionTest(unittest.TestCase):
+    def test_reintenta_y_reporta_bd_no_disponible(self):
+        error = DatabaseError(
+            "error", {"C": "XX000", "M": "(ENOTFOUND) tenant/user postgres.ref not found"}
+        )
+        with patch.dict(os.environ, {"DATABASE_URL": "postgresql://u:p@host/db"}), \
+             patch.object(conexion.pg8000.dbapi, "connect", side_effect=error) as conectar_mock, \
+             patch.object(conexion.time, "sleep"):
+            with self.assertRaises(conexion.BaseDeDatosNoDisponible):
+                conexion.conectar()
+        self.assertEqual(conectar_mock.call_count, conexion.INTENTOS_CONEXION)
+
+    def test_no_envuelve_errores_de_credenciales(self):
+        error = DatabaseError("error", {"C": "28P01", "M": "password authentication failed"})
+        with patch.dict(os.environ, {"DATABASE_URL": "postgresql://u:p@host/db"}), \
+             patch.object(conexion.pg8000.dbapi, "connect", side_effect=error) as conectar_mock:
+            with self.assertRaises(DatabaseError):
+                conexion.conectar()
+        self.assertEqual(conectar_mock.call_count, 1)
 
 
 class ValidadoresTest(unittest.TestCase):
@@ -171,6 +194,59 @@ class AppTest(unittest.TestCase):
         self.assertEqual(respuesta.status_code, 500)
         self.assertIn("No se pudo iniciar sesión", respuesta.get_data(as_text=True))
 
+    def test_login_bd_pausada_devuelve_503_con_mensaje(self):
+        token = self.token_csrf()
+        error = conexion.BaseDeDatosNoDisponible("Base de datos pausada")
+        with patch.object(modulo_app, "obtener_conexion", side_effect=error):
+            with self.assertLogs("app", level="ERROR"):
+                respuesta = self.client.post(
+                    "/login",
+                    data={"csrf_token": token, "email": "ana@correo.com", "password": "secreto"},
+                )
+        self.assertEqual(respuesta.status_code, 503)
+        self.assertIn("Base de datos pausada", respuesta.get_data(as_text=True))
+
+    def test_health_ok_y_503(self):
+        cursor = CursorFalso([{"?column?": 1}])
+        with patch.object(modulo_app, "obtener_conexion", return_value=ConexionFalsa(cursor)):
+            self.assertEqual(self.client.get("/health").status_code, 200)
+        with patch.object(
+            modulo_app,
+            "obtener_conexion",
+            side_effect=conexion.BaseDeDatosNoDisponible("pausada"),
+        ):
+            respuesta = self.client.get("/health")
+        self.assertEqual(respuesta.status_code, 503)
+        self.assertIn("pausada", respuesta.get_data(as_text=True))
+
+    def test_fallo_resumen_no_oculta_lista_de_gastos(self):
+        self.iniciar_sesion()
+        fila = modulo_app._normalizar_gasto({
+            "id": 1,
+            "nombre": "Cigarrillos",
+            "importe": Decimal("4000.00"),
+            "categoria": "Vicios",
+            "tipo_gasto": "innecesario",
+            "fecha": None,
+        })
+        datos = {
+            "gastos": [fila],
+            "cantidad_gastos": 1,
+            "total_gastado": "4.000,00",
+            "cantidad_categorias": 1,
+            "categorias": ["Vicios"],
+            "cantidad_filtrada": 1,
+            "total_paginas": 1,
+            "pagina": 1,
+        }
+        with patch.object(modulo_app, "obtener_gastos_usuario", return_value=datos), \
+             patch.object(modulo_app, "obtener_resumen_mensual", side_effect=RuntimeError("resumen")):
+            with self.assertLogs("app", level="ERROR"):
+                respuesta = self.client.get("/")
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn("Cigarrillos", respuesta.get_data(as_text=True))
+        self.assertIn("tus gastos siguen disponibles", respuesta.get_data(as_text=True))
+
     def test_obtener_ahorro_solo_oculta_tabla_faltante(self):
         cursor = CursorFalso([lambda c, q, p: lanzar(c, q, p, error_db("42P01"))])
         with patch.object(modulo_app, "obtener_conexion", return_value=ConexionFalsa(cursor)):
@@ -208,6 +284,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(resumen["total_mostrar"], "100,00")
         self.assertEqual(resumen["porcentaje_necesarios"], Decimal("70.0"))
         self.assertEqual(len(resumen["evolucion"]), 6)
+        self.assertIn("(%s::int, %s::int)", cursor.consultas[0][0])
 
     def test_exportacion_respeta_orden_y_sanitiza_formulas(self):
         token = self.iniciar_sesion()

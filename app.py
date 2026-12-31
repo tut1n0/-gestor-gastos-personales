@@ -27,7 +27,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from pg8000.dbapi import DatabaseError, IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from conexion import cerrar_conexion, obtener_conexion
+from conexion import BaseDeDatosNoDisponible, cerrar_conexion, obtener_conexion
 
 load_dotenv()
 
@@ -84,6 +84,12 @@ def _codigo_error_db(error):
         if isinstance(arg, dict) and arg.get("C"):
             return arg["C"]
     return getattr(error, "pg_code", None)
+
+
+def _fallo_db(error, mensaje_generico):
+    if isinstance(error, BaseDeDatosNoDisponible):
+        return str(error), 503
+    return mensaje_generico, 500
 
 
 def _clave_intentos_login():
@@ -428,7 +434,7 @@ def obtener_resumen_mensual(usuario_id, anio, mes):
                 a += 1
             meses_evolucion.append((a, m))
 
-        placeholders = ", ".join(["(%s, %s)"] * len(meses_evolucion))
+        placeholders = ", ".join(["(%s::int, %s::int)"] * len(meses_evolucion))
         params_meses = [valor for periodo in meses_evolucion for valor in periodo]
         cursor.execute(
             f"""
@@ -719,12 +725,15 @@ def registro():
             app.logger.exception("Error de integridad al registrar usuario")
             flash("No se pudo completar el registro. Intenta nuevamente.", "error")
             return render_template("register.html", nombre=nombre, email=email), 500
-        except Exception:
+        except Exception as error:
             if conexion is not None:
                 conexion.rollback()
             app.logger.exception("Error al registrar usuario")
-            flash("No se pudo completar el registro. Intenta nuevamente.", "error")
-            return render_template("register.html", nombre=nombre, email=email), 500
+            mensaje, estado = _fallo_db(
+                error, "No se pudo completar el registro. Intenta nuevamente."
+            )
+            flash(mensaje, "error")
+            return render_template("register.html", nombre=nombre, email=email), estado
         finally:
             if cursor is not None:
                 cursor.close()
@@ -758,10 +767,13 @@ def login():
                 (email,),
             )
             usuario = cursor.fetchone()
-        except Exception:
+        except Exception as error:
             app.logger.exception("Error al consultar usuario en login")
-            flash("No se pudo iniciar sesión en este momento. Intenta nuevamente.", "error")
-            return render_template("login.html", email=email), 500
+            mensaje, estado = _fallo_db(
+                error, "No se pudo iniciar sesión en este momento. Intenta nuevamente."
+            )
+            flash(mensaje, "error")
+            return render_template("login.html", email=email), estado
         finally:
             if cursor is not None:
                 cursor.close()
@@ -790,6 +802,40 @@ def logout():
     return redirect(url_for("login"))
 
 
+def _resumen_vacio(anio, mes):
+    anio_anterior, mes_anterior = _mes_anterior(anio, mes)
+    return {
+        "anio": anio,
+        "mes": mes,
+        "mes_nombre": MESES.get(mes, ""),
+        "total": Decimal(0),
+        "total_mostrar": "0,00",
+        "total_necesarios": Decimal(0),
+        "total_necesarios_mostrar": "0,00",
+        "total_innecesarios": Decimal(0),
+        "total_innecesarios_mostrar": "0,00",
+        "cantidad": 0,
+        "cantidad_necesarios": 0,
+        "cantidad_innecesarios": 0,
+        "cantidad_sin_clasificar": 0,
+        "porcentaje_necesarios": 0,
+        "porcentaje_innecesarios": 0,
+        "sin_fecha": 0,
+        "top_categorias": [],
+        "evolucion": [],
+        "tiene_datos": False,
+        "total_anterior": Decimal(0),
+        "total_anterior_mostrar": "0,00",
+        "cantidad_anterior": 0,
+        "variacion_total": Decimal(0),
+        "variacion_total_mostrar": "0,00",
+        "variacion_porcentaje": None,
+        "variacion_tendencia": "igual",
+        "mes_anterior_nombre": MESES[mes_anterior],
+        "anio_anterior": anio_anterior,
+    }
+
+
 @app.route("/", methods=["GET"])
 @login_required
 def inicio():
@@ -816,6 +862,35 @@ def inicio():
             orden=orden,
             pagina=pagina,
         )
+    except Exception as error:
+        app.logger.exception("Error al cargar los gastos del usuario %s", usuario["id"])
+        mensaje, estado = _fallo_db(error, "Ocurrió un error al cargar tus gastos.")
+        flash(mensaje, "error")
+        return render_template(
+            "index.html",
+            usuario=usuario,
+            gastos=[],
+            cantidad_gastos=0,
+            total_gastado="0,00",
+            cantidad_categorias=0,
+            categorias=[],
+            cantidad_filtrada=0,
+            total_paginas=1,
+            pagina=1,
+            categoria_filtro=categoria_filtro,
+            busqueda=busqueda,
+            tipo_filtro=tipo_filtro,
+            orden=orden,
+            ahorro=_ahorro_vacio(),
+            resumen_mensual=_resumen_vacio(anio, mes),
+            meses=MESES,
+            anios=anios,
+            fecha_hoy=hoy.isoformat(),
+        ), estado
+
+    resumen_mensual = _resumen_vacio(anio, mes)
+    ahorro = _ahorro_vacio()
+    try:
         resumen_mensual = obtener_resumen_mensual(usuario["id"], anio, mes)
         anio_anterior, mes_anterior = _mes_anterior(anio, mes)
         total_anterior, cantidad_anterior = obtener_total_mensual(
@@ -840,72 +915,24 @@ def inicio():
             }
         )
         ahorro = obtener_ahorro(usuario["id"], anio, mes)
-        return render_template(
-            "index.html",
-            usuario=usuario,
-            categoria_filtro=categoria_filtro,
-            busqueda=busqueda,
-            tipo_filtro=tipo_filtro,
-            orden=orden,
-            ahorro=ahorro,
-            resumen_mensual=resumen_mensual,
-            meses=MESES,
-            anios=anios,
-            fecha_hoy=hoy.isoformat(),
-            **datos,
-        )
     except Exception:
-        app.logger.exception("Error al cargar el panel del usuario %s", usuario["id"])
-        flash("Ocurrió un error al cargar tus gastos.", "error")
-        anio_anterior, mes_anterior = _mes_anterior(anio, mes)
-        return render_template(
-            "index.html",
-            usuario=usuario,
-            gastos=[],
-            cantidad_gastos=0,
-            total_gastado="0,00",
-            cantidad_categorias=0,
-            categorias=[],
-            cantidad_filtrada=0,
-            total_paginas=1,
-            pagina=1,
-            categoria_filtro=categoria_filtro,
-            busqueda=busqueda,
-            tipo_filtro=tipo_filtro,
-            orden=orden,
-            ahorro=_ahorro_vacio(),
-            resumen_mensual={
-                "anio": anio,
-                "mes": mes,
-                "mes_nombre": MESES.get(mes, ""),
-                "total": Decimal(0),
-                "total_mostrar": "0,00",
-                "total_necesarios_mostrar": "0,00",
-                "total_innecesarios_mostrar": "0,00",
-                "cantidad": 0,
-                "cantidad_necesarios": 0,
-                "cantidad_innecesarios": 0,
-                "cantidad_sin_clasificar": 0,
-                "porcentaje_necesarios": 0,
-                "porcentaje_innecesarios": 0,
-                "sin_fecha": 0,
-                "top_categorias": [],
-                "evolucion": [],
-                "tiene_datos": False,
-                "total_anterior": Decimal(0),
-                "total_anterior_mostrar": "0,00",
-                "cantidad_anterior": 0,
-                "variacion_total": Decimal(0),
-                "variacion_total_mostrar": "0,00",
-                "variacion_porcentaje": None,
-                "variacion_tendencia": "igual",
-                "mes_anterior_nombre": MESES[mes_anterior],
-                "anio_anterior": anio_anterior,
-            },
-            meses=MESES,
-            anios=anios,
-            fecha_hoy=hoy.isoformat(),
-        ), 500
+        app.logger.exception("Error al cargar el resumen del usuario %s", usuario["id"])
+        flash("No se pudo cargar el resumen mensual, pero tus gastos siguen disponibles.", "error")
+
+    return render_template(
+        "index.html",
+        usuario=usuario,
+        categoria_filtro=categoria_filtro,
+        busqueda=busqueda,
+        tipo_filtro=tipo_filtro,
+        orden=orden,
+        ahorro=ahorro,
+        resumen_mensual=resumen_mensual,
+        meses=MESES,
+        anios=anios,
+        fecha_hoy=hoy.isoformat(),
+        **datos,
+    )
 
 
 @app.route("/gastos/nuevo", methods=["POST"])
@@ -1326,6 +1353,25 @@ def exportar_gastos():
         download_name=nombre_archivo,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    cursor = None
+    try:
+        cursor = obtener_conexion().cursor()
+        cursor.execute("SELECT 1")
+        cursor.fetchone()
+        return "ok", 200
+    except BaseDeDatosNoDisponible as error:
+        app.logger.warning("Health check: %s", error)
+        return str(error), 503
+    except Exception:
+        app.logger.exception("Error en health check")
+        return "La base de datos no responde.", 503
+    finally:
+        if cursor is not None:
+            cursor.close()
 
 
 @app.errorhandler(400)

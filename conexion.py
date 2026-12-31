@@ -1,5 +1,6 @@
 import os
 import ssl
+import time
 from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
@@ -8,6 +9,12 @@ import pg8000.dbapi
 load_dotenv()
 
 TIMEOUT_CONEXION = 10
+INTENTOS_CONEXION = 3
+ESPERA_REINTENTO = (0.5, 1.5)
+
+
+class BaseDeDatosNoDisponible(RuntimeError):
+    pass
 
 
 class _DictCursor:
@@ -86,7 +93,22 @@ def _connect_from_url(database_url):
     )
 
 
-def conectar():
+def _codigo_db(error):
+    for arg in getattr(error, "args", ()):
+        if isinstance(arg, dict) and arg.get("C"):
+            return arg["C"]
+    return getattr(error, "pg_code", None)
+
+
+def _es_error_transitorio(error):
+    codigo = _codigo_db(error)
+    if codigo in ("57P01", "57P02", "57P03", "08001", "08006"):
+        return True
+    mensaje = str(error).lower()
+    return codigo == "XX000" and ("tenant/user" in mensaje or "tenant or user" in mensaje)
+
+
+def _conectar():
     database_url = os.getenv("DATABASE_URL")
     if database_url:
         return _DictConnection(_connect_from_url(database_url))
@@ -108,6 +130,24 @@ def conectar():
         timeout=TIMEOUT_CONEXION,
     )
     return _DictConnection(conn)
+
+
+def conectar():
+    ultimo_error = None
+    for intento in range(INTENTOS_CONEXION):
+        try:
+            return _conectar()
+        except Exception as error:
+            ultimo_error = error
+            if not _es_error_transitorio(error) or intento == INTENTOS_CONEXION - 1:
+                break
+            time.sleep(ESPERA_REINTENTO[intento])
+    if _es_error_transitorio(ultimo_error):
+        raise BaseDeDatosNoDisponible(
+            "La base de datos está pausada o no disponible. Reanúdala en Supabase "
+            "(Dashboard → Resume project) e inténtalo de nuevo."
+        ) from ultimo_error
+    raise ultimo_error
 
 
 def obtener_conexion():
